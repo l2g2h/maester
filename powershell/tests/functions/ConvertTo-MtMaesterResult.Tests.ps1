@@ -244,6 +244,7 @@ Describe 'ConvertTo-MtMaesterResult' {
     }
 
     It 'Adds the Microsoft Secure Score summary when the helper returns one' {
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { [PSCustomObject]@{ Status = 'Available'; CurrentScore = 150; MaxScore = 300; Percentage = 50 } }
 
         InModuleScope Maester {
@@ -265,7 +266,30 @@ Describe 'ConvertTo-MtMaesterResult' {
         }
     }
 
+    It 'Does not read the Microsoft Secure Score unless the MicrosoftScores setting lists it' {
+        Mock Get-MtSecureScoreSummary -ModuleName Maester { [PSCustomObject]@{ Status = 'Available' } }
+
+        InModuleScope Maester {
+            $pesterResults = [PSCustomObject]@{
+                Tests             = @()
+                Containers        = @()
+                Result            = 'Passed'
+                ExecutedAt        = [DateTime]::UtcNow
+                Duration          = [TimeSpan]::Zero
+                UserDuration      = [TimeSpan]::Zero
+                DiscoveryDuration = [TimeSpan]::Zero
+                FrameworkDuration = [TimeSpan]::Zero
+            }
+
+            $result = ConvertTo-MtMaesterResult -PesterResults $pesterResults -SkipVersionCheck
+
+            $result.PSObject.Properties['MicrosoftScores'] | Should -BeNullOrEmpty
+            Should -Invoke Get-MtSecureScoreSummary -Exactly 0
+        }
+    }
+
     It 'Leaves MicrosoftScores out when the helper returns nothing' {
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { }
 
         InModuleScope Maester {
@@ -287,6 +311,7 @@ Describe 'ConvertTo-MtMaesterResult' {
     }
 
     It 'Still converts when reading the Microsoft Secure Score fails' {
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { throw 'unexpected' }
 
         InModuleScope Maester {

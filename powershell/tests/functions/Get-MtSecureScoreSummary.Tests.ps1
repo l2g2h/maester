@@ -33,17 +33,28 @@
                         (Get-FakeControlScore -Name 'dlp_datalossprevention' -Score 0 -Category 'Data')
                     ) -Averages @(
                         [pscustomobject]@{ basis = 'AllTenants'; averageScore = 41.256 },
-                        [pscustomobject]@{ basis = 'TotalSeats'; averageScore = 47.5 }
+                        [pscustomobject]@{
+                            basis = 'TotalSeats'; averageScore = 47.5
+                            SeatSizeRangeLowerValue = '101'; SeatSizeRangeUpperValue = '250'
+                            appsScore = 30.126; appsScoreMax = 90; dataScore = 1.5; dataScoreMax = 6
+                            identityScore = 20; identityScoreMax = 40; infrastructureScore = 0; infrastructureScoreMax = 0
+                        }
                     )),
                 (Get-FakeSnapshot -Date '2026-11-02T00:00:00Z' -Current 120 -Max 300),
                 (Get-FakeSnapshot -Date '2026-11-01T00:00:00Z' -Current 100 -Max 250)
             )
         }
         $script:Profiles = @(
-            [pscustomobject]@{ id = 'AdminMFAV2'; maxScore = 10 },
-            [pscustomobject]@{ id = 'BlockLegacyAuthentication'; maxScore = 8 },
-            [pscustomobject]@{ id = 'mdo_safelinks'; maxScore = 9 },
-            [pscustomobject]@{ id = 'mda_okta_unscored'; maxScore = 5 }
+            [pscustomobject]@{
+                id = 'AdminMFAV2'; maxScore = 10; title = 'Require MFA for administrators'; service = 'AzureAD'; controlCategory = 'Identity'
+                userImpact = 'Low'; implementationCost = 'Low'; actionType = 'Config'; rank = 1; threats = @('Account Breach')
+                remediation = '<p>Turn it on.</p>'; remediationImpact = 'Admins register for MFA.'; actionUrl = 'https://example.com/mfa'
+                controlStateUpdates = @([pscustomobject]@{ state = 'Default' }, [pscustomobject]@{ state = 'Reviewed' })
+            },
+            [pscustomobject]@{ id = 'BlockLegacyAuthentication'; maxScore = 8; title = 'Block legacy authentication'; service = 'AzureAD'; controlCategory = 'Identity' },
+            [pscustomobject]@{ id = 'mdo_safelinks'; maxScore = 9; title = 'Create Safe Links policies'; service = 'MDO'; controlCategory = 'Apps' },
+            [pscustomobject]@{ id = 'mda_okta_unscored'; maxScore = 5; title = 'Connect Okta'; service = 'MCAS'; controlCategory = 'Apps'; actionUrl = 'https://example.com/okta'; remediation = '<p>Connect it.</p>' },
+            [pscustomobject]@{ id = 'old_retired'; maxScore = 3; title = 'Retired action'; service = 'MCAS'; controlCategory = 'Apps'; deprecated = $true }
         )
 
         Mock -ModuleName Maester Test-MtConnection { $script:Connected }
@@ -159,12 +170,36 @@
     }
 
     Context 'Comparison' {
-        It 'returns the averages of the latest snapshot as Microsoft Graph gives them' {
+        It 'returns the averages of the latest snapshot as percentages' {
             $comparative = @((Get-MtSecureScoreSummary).Comparative)
 
             $comparative.Count | Should -Be 2
-            ($comparative | Where-Object Basis -EQ 'AllTenants').AverageScore | Should -Be 41.26
-            ($comparative | Where-Object Basis -EQ 'TotalSeats').AverageScore | Should -Be 47.5
+            ($comparative | Where-Object Basis -EQ 'AllTenants').AveragePercentage | Should -Be 41.26
+            ($comparative | Where-Object Basis -EQ 'TotalSeats').AveragePercentage | Should -Be 47.5
+        }
+
+        It 'returns the seat range of the similar-size comparison' {
+            $similar = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'TotalSeats'
+
+            $similar.SeatSizeFrom | Should -Be 101
+            $similar.SeatSizeTo | Should -Be 250
+        }
+
+        It 'returns the average of each category that has a maximum' {
+            $similar = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'TotalSeats'
+            $categories = @($similar.Categories)
+
+            $categories.Category | Should -Be @('Apps', 'Data', 'Identity')
+            ($categories | Where-Object Category -EQ 'Apps').AverageScore | Should -Be 30.13
+            ($categories | Where-Object Category -EQ 'Apps').MaxScore | Should -Be 90
+        }
+
+        It 'returns no seat range and no categories when Microsoft Graph gives only the documented properties' {
+            $all = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'AllTenants'
+
+            $all.SeatSizeFrom | Should -BeNullOrEmpty
+            $all.SeatSizeTo | Should -BeNullOrEmpty
+            @($all.Categories).Count | Should -Be 0
         }
     }
 
@@ -191,6 +226,66 @@
 
             $result.Status | Should -Be 'Error'
             $result.Reason | Should -Match 'temporarily unavailable'
+        }
+    }
+
+    Context 'Actions' {
+        It 'returns one action per scored control with its points, status and profile details' {
+            $actions = @((Get-MtSecureScoreSummary).Actions)
+
+            $actions.Count | Should -Be 4
+            $mfa = $actions | Where-Object Id -EQ 'AdminMFAV2'
+            $mfa.Title | Should -Be 'Require MFA for administrators'
+            $mfa.Service | Should -Be 'AzureAD'
+            $mfa.Category | Should -Be 'Identity'
+            $mfa.Score | Should -Be 10
+            $mfa.MaxScore | Should -Be 10
+            $mfa.Status | Should -Be 'Completed'
+            $mfa.State | Should -Be 'Reviewed'
+            $mfa.UserImpact | Should -Be 'Low'
+            $mfa.Remediation | Should -Be '<p>Turn it on.</p>'
+            $mfa.ActionUrl | Should -Be 'https://example.com/mfa'
+            @($mfa.Threats) | Should -Be @('Account Breach')
+        }
+
+        It 'marks an action Partial with some of its points and ToAddress with none' {
+            $actions = @((Get-MtSecureScoreSummary).Actions)
+
+            ($actions | Where-Object Id -EQ 'BlockLegacyAuthentication').Status | Should -Be 'Partial'
+            ($actions | Where-Object Id -EQ 'BlockLegacyAuthentication').Percentage | Should -Be 50
+            ($actions | Where-Object Id -EQ 'dlp_datalossprevention').Status | Should -Be 'ToAddress'
+        }
+
+        It 'lists the action with the most points left first' {
+            @((Get-MtSecureScoreSummary).Actions)[0].Id | Should -Be 'BlockLegacyAuthentication'
+        }
+
+        It 'keeps a scored control that has no profile, named by its id and without a maximum' {
+            $action = @((Get-MtSecureScoreSummary).Actions) | Where-Object Id -EQ 'dlp_datalossprevention'
+
+            $action.Title | Should -Be 'dlp_datalossprevention'
+            $action.MaxScore | Should -BeNullOrEmpty
+            $action.Remediation | Should -BeNullOrEmpty
+        }
+
+        It 'lists the actions the tenant is not scored on separately, without deprecated ones or remediation text' {
+            $unscored = @((Get-MtSecureScoreSummary).UnscoredActions)
+
+            $unscored.Count | Should -Be 1
+            $unscored[0].Id | Should -Be 'mda_okta_unscored'
+            $unscored[0].MaxScore | Should -Be 5
+            $unscored[0].ActionUrl | Should -Be 'https://example.com/okta'
+            $unscored[0].PSObject.Properties['Remediation'] | Should -BeNullOrEmpty
+        }
+
+        It 'returns the actions without details when the control profiles cannot be read' {
+            Mock -ModuleName Maester Invoke-MtGraphRequest { throw 'profiles failed' } -ParameterFilter { $RelativeUri -eq 'security/secureScoreControlProfiles' }
+
+            $result = Get-MtSecureScoreSummary
+
+            @($result.Actions).Count | Should -Be 4
+            @($result.UnscoredActions).Count | Should -Be 0
+            (@($result.Actions) | Where-Object Id -EQ 'AdminMFAV2').MaxScore | Should -BeNullOrEmpty
         }
     }
 }
