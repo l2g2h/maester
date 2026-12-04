@@ -1,0 +1,196 @@
+﻿Describe 'Get-MtSecureScoreSummary' {
+    BeforeAll {
+        Import-Module $PSScriptRoot/../../Maester.psd1 -Force
+        . "$PSScriptRoot/../helpers/Use-MtModuleFunction.ps1"
+        Use-MtModuleFunction -Name Get-MtSecureScoreSummary
+
+        function Get-FakeSnapshot {
+            param([string] $Date, [double] $Current, [double] $Max, [object[]] $Controls = @(), [object[]] $Averages = @())
+            [pscustomobject]@{
+                createdDateTime          = $Date
+                currentScore             = $Current
+                maxScore                 = $Max
+                controlScores            = @($Controls)
+                averageComparativeScores = @($Averages)
+            }
+        }
+        function Get-FakeControlScore {
+            param([string] $Name, [double] $Score, [string] $Category)
+            [pscustomobject]@{ controlName = $Name; score = $Score; controlCategory = $Category }
+        }
+    }
+
+    BeforeEach {
+        $script:Scopes = @('Directory.Read.All', 'SecurityEvents.Read.All')
+        $script:Connected = $true
+        # Microsoft Graph lists the snapshots newest first.
+        $script:Snapshots = [pscustomobject]@{
+            value = @(
+                (Get-FakeSnapshot -Date '2026-11-03T00:00:00Z' -Current 150 -Max 300 -Controls @(
+                        (Get-FakeControlScore -Name 'AdminMFAV2' -Score 10 -Category 'Identity'),
+                        (Get-FakeControlScore -Name 'BlockLegacyAuthentication' -Score 4 -Category 'Identity'),
+                        (Get-FakeControlScore -Name 'mdo_safelinks' -Score 9 -Category 'Apps'),
+                        (Get-FakeControlScore -Name 'dlp_datalossprevention' -Score 0 -Category 'Data')
+                    ) -Averages @(
+                        [pscustomobject]@{ basis = 'AllTenants'; averageScore = 41.256 },
+                        [pscustomobject]@{ basis = 'TotalSeats'; averageScore = 47.5 }
+                    )),
+                (Get-FakeSnapshot -Date '2026-11-02T00:00:00Z' -Current 120 -Max 300),
+                (Get-FakeSnapshot -Date '2026-11-01T00:00:00Z' -Current 100 -Max 250)
+            )
+        }
+        $script:Profiles = @(
+            [pscustomobject]@{ id = 'AdminMFAV2'; maxScore = 10 },
+            [pscustomobject]@{ id = 'BlockLegacyAuthentication'; maxScore = 8 },
+            [pscustomobject]@{ id = 'mdo_safelinks'; maxScore = 9 },
+            [pscustomobject]@{ id = 'mda_okta_unscored'; maxScore = 5 }
+        )
+
+        Mock -ModuleName Maester Test-MtConnection { $script:Connected }
+        Mock -ModuleName Maester Get-MgContext { [pscustomobject]@{ Scopes = $script:Scopes } }
+        Mock -ModuleName Maester Invoke-MtGraphRequest { $script:Snapshots } -ParameterFilter { $RelativeUri -eq 'security/secureScores' }
+        Mock -ModuleName Maester Invoke-MtGraphRequest { $script:Profiles } -ParameterFilter { $RelativeUri -eq 'security/secureScoreControlProfiles' }
+    }
+
+    Context 'Opt-in' {
+        It 'returns nothing and makes no request when the session does not hold the permission' {
+            $script:Scopes = @('Directory.Read.All', 'Policy.Read.All')
+
+            Get-MtSecureScoreSummary | Should -BeNullOrEmpty
+
+            Should -Invoke -ModuleName Maester Invoke-MtGraphRequest -Exactly 0
+        }
+
+        It 'returns nothing and makes no request when Microsoft Graph is not connected' {
+            $script:Connected = $false
+
+            Get-MtSecureScoreSummary | Should -BeNullOrEmpty
+
+            Should -Invoke -ModuleName Maester Invoke-MtGraphRequest -Exactly 0
+        }
+
+        It 'reads when the session holds SecurityEvents.ReadWrite.All' {
+            $script:Scopes = @('SecurityEvents.ReadWrite.All')
+
+            (Get-MtSecureScoreSummary).Status | Should -Be 'Available'
+        }
+
+        It 'does not bypass the session cache and asks for one page of the requested days' {
+            Get-MtSecureScoreSummary -Days 30 | Out-Null
+
+            Should -Invoke -ModuleName Maester Invoke-MtGraphRequest -Exactly 1 -ParameterFilter {
+                $RelativeUri -eq 'security/secureScores' -and $QueryParameters['$top'] -eq 30 -and $DisablePaging -and -not $DisableCache
+            }
+        }
+    }
+
+    Context 'Latest score' {
+        It 'returns the newest snapshot as the current score' {
+            $result = Get-MtSecureScoreSummary
+
+            $result.Status | Should -Be 'Available'
+            $result.CurrentScore | Should -Be 150
+            $result.MaxScore | Should -Be 300
+            $result.Percentage | Should -Be 50
+            $result.CreatedAt | Should -Be '2026-11-03T00:00:00Z'
+        }
+
+        It 'gives no percentage when the maximum is zero' {
+            $script:Snapshots = [pscustomobject]@{ value = @((Get-FakeSnapshot -Date '2026-11-03T00:00:00Z' -Current 0 -Max 0)) }
+
+            $result = Get-MtSecureScoreSummary
+
+            $result.Status | Should -Be 'Available'
+            $result.Percentage | Should -BeNullOrEmpty
+        }
+
+        It 'formats a date that arrives as a DateTime in UTC' {
+            $script:Snapshots = [pscustomobject]@{
+                value = @([pscustomobject]@{
+                        createdDateTime = [datetime]::new(2026, 11, 3, 0, 0, 0, [System.DateTimeKind]::Utc)
+                        currentScore = 1; maxScore = 2; controlScores = @(); averageComparativeScores = @()
+                    })
+            }
+
+            (Get-MtSecureScoreSummary).CreatedAt | Should -Be '2026-11-03T00:00:00Z'
+        }
+    }
+
+    Context 'Trend' {
+        It 'returns one point per snapshot, oldest first' {
+            $trend = @((Get-MtSecureScoreSummary).Trend)
+
+            $trend.Count | Should -Be 3
+            $trend[0].Date | Should -Be '2026-11-01T00:00:00Z'
+            $trend[0].Percentage | Should -Be 40
+            $trend[2].Date | Should -Be '2026-11-03T00:00:00Z'
+            $trend[2].CurrentScore | Should -Be 150
+        }
+    }
+
+    Context 'Categories' {
+        It 'sums the points of each category and takes the maximum from the control profiles' {
+            $categories = @((Get-MtSecureScoreSummary).Categories)
+            $identity = $categories | Where-Object Category -EQ 'Identity'
+
+            $identity.Controls | Should -Be 2
+            $identity.CurrentScore | Should -Be 14
+            $identity.MaxScore | Should -Be 18
+            $identity.Percentage | Should -Be 77.78
+        }
+
+        It 'gives a category no maximum when one of its controls has no profile' {
+            $data = @((Get-MtSecureScoreSummary).Categories) | Where-Object Category -EQ 'Data'
+
+            $data.CurrentScore | Should -Be 0
+            $data.MaxScore | Should -BeNullOrEmpty
+            $data.Percentage | Should -BeNullOrEmpty
+        }
+
+        It 'still returns the categories when the control profiles cannot be read' {
+            Mock -ModuleName Maester Invoke-MtGraphRequest { throw 'profiles unavailable' } -ParameterFilter { $RelativeUri -eq 'security/secureScoreControlProfiles' }
+
+            $result = Get-MtSecureScoreSummary
+
+            $result.Status | Should -Be 'Available'
+            @($result.Categories).Count | Should -Be 3
+            @($result.Categories | Where-Object { $null -ne $_.MaxScore }).Count | Should -Be 0
+        }
+    }
+
+    Context 'Comparison' {
+        It 'returns the averages of the latest snapshot as Microsoft Graph gives them' {
+            $comparative = @((Get-MtSecureScoreSummary).Comparative)
+
+            $comparative.Count | Should -Be 2
+            ($comparative | Where-Object Basis -EQ 'AllTenants').AverageScore | Should -Be 41.26
+            ($comparative | Where-Object Basis -EQ 'TotalSeats').AverageScore | Should -Be 47.5
+        }
+    }
+
+    Context 'Unavailable' {
+        It 'reports NoData when the tenant has no snapshot' {
+            $script:Snapshots = [pscustomobject]@{ value = @() }
+
+            $result = Get-MtSecureScoreSummary
+
+            $result.Status | Should -Be 'NoData'
+            $result.Reason | Should -Not -BeNullOrEmpty
+        }
+
+        It 'reports NotAuthorized when Microsoft Graph refuses the request' {
+            Mock -ModuleName Maester Invoke-MtGraphRequest { throw 'Response status code does not indicate success: Forbidden (Forbidden).' } -ParameterFilter { $RelativeUri -eq 'security/secureScores' }
+
+            (Get-MtSecureScoreSummary).Status | Should -Be 'NotAuthorized'
+        }
+
+        It 'reports Error with the message for any other failure' {
+            Mock -ModuleName Maester Invoke-MtGraphRequest { throw 'The service is temporarily unavailable.' } -ParameterFilter { $RelativeUri -eq 'security/secureScores' }
+
+            $result = Get-MtSecureScoreSummary
+
+            $result.Status | Should -Be 'Error'
+            $result.Reason | Should -Match 'temporarily unavailable'
+        }
+    }
+}

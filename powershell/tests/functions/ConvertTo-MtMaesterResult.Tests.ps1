@@ -243,6 +243,71 @@ Describe 'ConvertTo-MtMaesterResult' {
         Should -Invoke Get-MtLatestModuleVersion -ModuleName Maester -Exactly 0
     }
 
+    It 'Adds the Microsoft Secure Score summary when the helper returns one' {
+        Mock Get-MtSecureScoreSummary -ModuleName Maester { [PSCustomObject]@{ Status = 'Available'; CurrentScore = 150; MaxScore = 300; Percentage = 50 } }
+
+        InModuleScope Maester {
+            $pesterResults = [PSCustomObject]@{
+                Tests             = @()
+                Containers        = @()
+                Result            = 'Passed'
+                ExecutedAt        = [DateTime]::UtcNow
+                Duration          = [TimeSpan]::Zero
+                UserDuration      = [TimeSpan]::Zero
+                DiscoveryDuration = [TimeSpan]::Zero
+                FrameworkDuration = [TimeSpan]::Zero
+            }
+
+            $result = ConvertTo-MtMaesterResult -PesterResults $pesterResults -SkipVersionCheck
+
+            $result.MicrosoftScores.SecureScore.Status | Should -Be 'Available'
+            $result.MicrosoftScores.SecureScore.Percentage | Should -Be 50
+        }
+    }
+
+    It 'Leaves MicrosoftScores out when the helper returns nothing' {
+        Mock Get-MtSecureScoreSummary -ModuleName Maester { }
+
+        InModuleScope Maester {
+            $pesterResults = [PSCustomObject]@{
+                Tests             = @()
+                Containers        = @()
+                Result            = 'Passed'
+                ExecutedAt        = [DateTime]::UtcNow
+                Duration          = [TimeSpan]::Zero
+                UserDuration      = [TimeSpan]::Zero
+                DiscoveryDuration = [TimeSpan]::Zero
+                FrameworkDuration = [TimeSpan]::Zero
+            }
+
+            $result = ConvertTo-MtMaesterResult -PesterResults $pesterResults -SkipVersionCheck
+
+            $result.PSObject.Properties['MicrosoftScores'] | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'Still converts when reading the Microsoft Secure Score fails' {
+        Mock Get-MtSecureScoreSummary -ModuleName Maester { throw 'unexpected' }
+
+        InModuleScope Maester {
+            $pesterResults = [PSCustomObject]@{
+                Tests             = @()
+                Containers        = @()
+                Result            = 'Passed'
+                ExecutedAt        = [DateTime]::UtcNow
+                Duration          = [TimeSpan]::Zero
+                UserDuration      = [TimeSpan]::Zero
+                DiscoveryDuration = [TimeSpan]::Zero
+                FrameworkDuration = [TimeSpan]::Zero
+            }
+
+            $result = ConvertTo-MtMaesterResult -PesterResults $pesterResults -SkipVersionCheck
+
+            $result.Result | Should -Be 'Passed'
+            $result.PSObject.Properties['MicrosoftScores'] | Should -BeNullOrEmpty
+        }
+    }
+
     It 'Does not warn about malformed names for filtered NotRun tests' {
         $testName = 'Should pass all rules'
         $pesterResults = Get-PesterResultsFixture -TestName $testName -Result 'NotRun'
