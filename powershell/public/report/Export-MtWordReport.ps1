@@ -123,6 +123,7 @@
         if ($PSCmdlet.ParameterSetName -eq 'Path') {
             if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "The results file was not found: $Path" }
             $resolvedPath = (Resolve-Path -LiteralPath $Path).ProviderPath
+            Write-Verbose "Reading the results from $resolvedPath"
             $MaesterResults = Get-Content -LiteralPath $resolvedPath -Raw | ConvertFrom-Json
             if (-not $OutputFolder) { $OutputFolder = Split-Path -Path $resolvedPath -Parent }
         }
@@ -191,6 +192,7 @@
             $body = Get-MtWordSecureScoreBody -SecureScore $secureScore -Audience $name -Relationship $relationships -PreparedBy $PreparedBy -PreparedFor $PreparedFor -CoverImageSize $imageSize -CoverImageWidthInches $imageWidth
             $target = Join-Path -Path $OutputFolder -ChildPath $documents[$name].File
             $written = Export-MtWordDocument -Path $target -Body $body -Relationship $relationships -CoverImage $imageBytes -CoverImageExtension $(if ($imageSize) { $imageSize.Extension } else { '' }) -AccentColor $AccentColor -FooterText $documents[$name].Footer -Landscape:$documents[$name].Landscape
+            Write-Verbose "Wrote the $name document to $written"
             Get-Item -LiteralPath $written
         }
     }
