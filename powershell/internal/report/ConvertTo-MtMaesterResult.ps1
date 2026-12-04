@@ -675,7 +675,8 @@
     # results are unchanged. A dry run reads nothing. Never fail the conversion over it.
     if (-not ($RunContext -and $RunContext.DryRun)) {
         try {
-            $secureScore = Get-MtSecureScoreSummary
+            # Opt-in: the Microsoft scores are read only when the MicrosoftScores setting lists them.
+            $secureScore = if (@(Get-MtSetting -Name 'MicrosoftScores') -contains 'SecureScore') { Get-MtSecureScoreSummary }
             if ($secureScore) {
                 $mtTestResults | Add-Member -MemberType NoteProperty -Name 'MicrosoftScores' -Value ([PSCustomObject]@{ SecureScore = $secureScore })
             }
