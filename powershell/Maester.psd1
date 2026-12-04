@@ -78,6 +78,7 @@
         'ConvertFrom-MailAuthenticationRecordSpf',
         'Disconnect-Maester',
         'Disconnect-MtGitHub',
+        'Export-MtWordReport',
         'Get-MailAuthenticationRecord',
         'Get-MtADDacls',
         'Get-MtADDomainState',

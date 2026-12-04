@@ -1,0 +1,305 @@
+﻿Describe 'Export-MtWordReport' {
+    BeforeAll {
+        Import-Module $PSScriptRoot/../../Maester.psd1 -Force
+        . "$PSScriptRoot/../helpers/Use-MtModuleFunction.ps1"
+        Use-MtModuleFunction -Name ConvertFrom-MtWordHtml, Get-MtWordLink, Get-MtSecureScoreProductArea, Get-MtWordImageSize
+
+        # Made-up figures. The tenant ID in the links is a fixed fake value.
+        $script:FakeTenantId = '11111111-2222-3333-4444-555555555555'
+
+        function Get-FakeAction {
+            param([string] $Id, [string] $Title, [string] $Service, [string] $Category, [double] $Score, [double] $Max, [string] $Status, [string] $Cost = 'Low')
+            [pscustomobject]@{
+                Id                   = $Id
+                Title                = $Title
+                Category             = $Category
+                Service              = $Service
+                Status               = $Status
+                State                = 'Default'
+                Score                = $Score
+                MaxScore             = $Max
+                Percentage           = if ($Max -gt 0) { [math]::Round($Score / $Max * 100, 2) } else { $null }
+                ImplementationStatus = "<p>State of $Id &amp; more</p><ul><li>Policy A</li></ul>"
+                LastSynced           = '2026-11-03T00:00:00Z'
+                UserImpact           = 'Low'
+                ImplementationCost   = $Cost
+                ActionType           = 'Config'
+                Rank                 = 1
+                Threats              = @('Account Breach')
+                Remediation          = "<ol><li>Open the <a href=`"https://example.com/portal?tid=$($script:FakeTenantId)&view=1`">portal page</a>.</li><li>Turn on $Id.</li></ol>"
+                RemediationImpact    = "Users notice $Id."
+                ActionUrl            = "https://example.com/action/$Id`?tid=$($script:FakeTenantId)"
+            }
+        }
+
+        function Get-FakeResult {
+            [pscustomobject]@{
+                TenantName      = 'Fixture Tenant'
+                MicrosoftScores = [pscustomobject]@{
+                    SecureScore = [pscustomobject]@{
+                        Status          = 'Available'
+                        Reason          = $null
+                        CreatedAt       = '2026-11-03T00:00:00Z'
+                        CurrentScore    = 30
+                        MaxScore        = 60
+                        Percentage      = 50
+                        Comparative     = @(
+                            [pscustomobject]@{ Basis = 'AllTenants'; AveragePercentage = 41.5; SeatSizeFrom = $null; SeatSizeTo = $null; Categories = @() },
+                            [pscustomobject]@{
+                                Basis = 'TotalSeats'; AveragePercentage = 62.5; SeatSizeFrom = 101; SeatSizeTo = 250
+                                Categories = @([pscustomobject]@{ Category = 'Identity'; AverageScore = 24; MaxScore = 30 }, [pscustomobject]@{ Category = 'Apps'; AverageScore = 6; MaxScore = 30 })
+                            }
+                        )
+                        Categories      = @(
+                            [pscustomobject]@{ Category = 'Apps'; Controls = 2; CurrentScore = 20; MaxScore = 30; Percentage = 66.67 },
+                            [pscustomobject]@{ Category = 'Identity'; Controls = 2; CurrentScore = 10; MaxScore = 30; Percentage = 33.33 }
+                        )
+                        Trend           = @(
+                            [pscustomobject]@{ Date = '2026-09-20T00:00:00Z'; CurrentScore = 18; MaxScore = 60; Percentage = 30 },
+                            [pscustomobject]@{ Date = '2026-10-04T00:00:00Z'; CurrentScore = 24; MaxScore = 60; Percentage = 40 },
+                            [pscustomobject]@{ Date = '2026-11-03T00:00:00Z'; CurrentScore = 30; MaxScore = 60; Percentage = 50 }
+                        )
+                        Actions         = @(
+                            (Get-FakeAction -Id 'FixMfa' -Title 'Require MFA for administrators' -Service 'AzureAD' -Category 'Identity' -Score 0 -Max 20 -Status 'ToAddress' -Cost 'Moderate'),
+                            (Get-FakeAction -Id 'FixLegacy' -Title 'Block legacy authentication' -Service 'AzureAD' -Category 'Identity' -Score 10 -Max 10 -Status 'Completed'),
+                            (Get-FakeAction -Id 'FixLinks' -Title 'Create Safe Links policies' -Service 'MDO' -Category 'Apps' -Score 5 -Max 15 -Status 'Partial'),
+                            (Get-FakeAction -Id 'FixAttach' -Title 'Turn on Safe Attachments' -Service 'MDO' -Category 'Apps' -Score 15 -Max 15 -Status 'Completed')
+                        )
+                        UnscoredActions = @(
+                            [pscustomobject]@{ Id = 'DeviceThing'; Title = 'Onboard devices'; Category = 'Device'; Service = 'MDATP'; MaxScore = 9; UserImpact = 'Low'; ImplementationCost = 'Low'; ActionUrl = 'https://example.com/devices' }
+                        )
+                    }
+                }
+            }
+        }
+
+        function Get-DocxPart {
+            param([string] $Path, [string] $Part)
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+            try {
+                $entry = $zip.GetEntry($Part)
+                if (-not $entry) { return $null }
+                $reader = [System.IO.StreamReader]::new($entry.Open())
+                try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } finally {
+                $zip.Dispose()
+            }
+        }
+    }
+
+    BeforeEach {
+        $script:Folder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -Path $script:Folder -ItemType Directory | Out-Null
+    }
+
+    Context 'Documents written' {
+        It 'writes the three documents when no audience is named' {
+            $files = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder)
+
+            $files.Name | Should -Be @('Secure Score - Executive summary.docx', 'Secure Score - Technical action list.docx', 'Secure Score - Implementation plan.docx')
+            $files | ForEach-Object { $_.Length | Should -BeGreaterThan 0 }
+        }
+
+        It 'writes only the audience that is named' {
+            $files = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder -Audience Technical)
+
+            $files.Name | Should -Be @('Secure Score - Technical action list.docx')
+            (Get-ChildItem -Path $script:Folder).Count | Should -Be 1
+        }
+
+        It 'reads a results file and writes next to it by default' {
+            $resultsPath = Join-Path $script:Folder 'TestResults.json'
+            Get-FakeResult | ConvertTo-Json -Depth 10 | Set-Content -Path $resultsPath
+
+            $files = @(Export-MtWordReport -Path $resultsPath -Audience Executive)
+
+            $files[0].DirectoryName | Should -Be (Get-Item $script:Folder).FullName
+            (Get-DocxPart -Path $files[0].FullName -Part 'word/document.xml') | Should -Match 'Secure Score data as of 2026-11-03'
+        }
+
+        It 'writes parts that are well-formed XML' {
+            $files = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder)
+
+            foreach ($file in $files) {
+                foreach ($part in '[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/styles.xml', 'word/footer1.xml', 'word/_rels/document.xml.rels') {
+                    { [xml](Get-DocxPart -Path $file.FullName -Part $part) } | Should -Not -Throw -Because "$part of $($file.Name)"
+                }
+            }
+        }
+
+        It 'writes the technical list in landscape and the others in portrait' {
+            $files = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder)
+
+            (Get-DocxPart -Path ($files | Where-Object Name -Match 'Technical').FullName -Part 'word/document.xml') | Should -Match 'w:orient="landscape"'
+            (Get-DocxPart -Path ($files | Where-Object Name -Match 'Executive').FullName -Part 'word/document.xml') | Should -Not -Match 'w:orient="landscape"'
+        }
+    }
+
+    Context 'What each audience gets' {
+        BeforeEach {
+            $files = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder)
+            $script:Executive = Get-DocxPart -Path ($files | Where-Object Name -Match 'Executive').FullName -Part 'word/document.xml'
+            $script:ExecutiveRels = Get-DocxPart -Path ($files | Where-Object Name -Match 'Executive').FullName -Part 'word/_rels/document.xml.rels'
+            $script:Technical = Get-DocxPart -Path ($files | Where-Object Name -Match 'Technical').FullName -Part 'word/document.xml'
+            $script:TechnicalRels = Get-DocxPart -Path ($files | Where-Object Name -Match 'Technical').FullName -Part 'word/_rels/document.xml.rels'
+            $script:Implementation = Get-DocxPart -Path ($files | Where-Object Name -Match 'Implementation').FullName -Part 'word/document.xml'
+            $script:ImplementationRels = Get-DocxPart -Path ($files | Where-Object Name -Match 'Implementation').FullName -Part 'word/_rels/document.xml.rels'
+        }
+
+        It 'gives the executive summary the score, the comparison and the projects' {
+            $script:Executive | Should -Match 'Your Microsoft Secure Score is 50% '
+            $script:Executive | Should -Match '\(30 of 60 points\)'
+            $script:Executive | Should -Match 'similar size \(101 to 250 seats\) average 62\.5%\. You are 12\.5 points behind them'
+            $script:Executive | Should -Match '2 of your 4 scored actions are still open\. Completing all of them is worth 30 points'
+            $script:Executive | Should -Match 'Identity and sign-in \(Microsoft Entra ID\)'
+            $script:Executive | Should -Match 'Require MFA for administrators'
+        }
+
+        It 'shows the trend when the run holds more than one day' {
+            $script:Executive | Should -Match 'How the score has moved'
+            $script:Executive | Should -Match '44 days earlier'
+            $script:Executive | Should -Match 'Up 20 since then'
+        }
+
+        It 'keeps remediation steps and links out of the executive summary' {
+            $script:Executive | Should -Not -Match 'Turn on FixMfa'
+            $script:Executive | Should -Not -Match 'w:hyperlink'
+            $script:ExecutiveRels | Should -Not -Match 'TargetMode="External"'
+        }
+
+        It 'lists every scored action with a link in the technical list, without remediation steps' {
+            foreach ($title in 'Require MFA for administrators', 'Block legacy authentication', 'Create Safe Links policies', 'Turn on Safe Attachments') {
+                $script:Technical | Should -Match ([regex]::Escape($title))
+            }
+            $script:Technical | Should -Match 'State of FixMfa &amp; more'
+            $script:Technical | Should -Not -Match 'Turn on FixMfa'
+            $script:TechnicalRels | Should -Match 'https://example.com/action/FixMfa'
+        }
+
+        It 'gives the implementation plan the steps, the ratings and empty fields for the open actions only' {
+            $script:Implementation | Should -Match 'Turn on FixMfa'
+            $script:Implementation | Should -Match 'Users notice FixMfa'
+            $script:Implementation | Should -Match 'Owner'
+            $script:Implementation | Should -Match 'Target date'
+            $script:Implementation | Should -Match '1 rated moderate'
+            $script:Implementation | Should -Not -Match 'Turn on FixLegacy'
+            $script:Implementation | Should -Match 'Already completed in this area \(1\)'
+            $script:ImplementationRels | Should -Match 'learn\.microsoft\.com/entra/fundamentals/licensing'
+        }
+
+        It 'counts the actions that are not part of the score by product' {
+            $script:Technical | Should -Match 'Microsoft publishes 1 further improvement actions'
+            $script:Technical | Should -Match 'Microsoft Defender for Endpoint'
+            $script:Executive | Should -Not -Match 'Microsoft Defender for Endpoint'
+        }
+
+        It 'never writes the tenant ID of a link into a document' {
+            foreach ($part in $script:Technical, $script:TechnicalRels, $script:Implementation, $script:ImplementationRels, $script:Executive, $script:ExecutiveRels) {
+                $part | Should -Not -Match $script:FakeTenantId
+            }
+            $script:ImplementationRels | Should -Match 'https://example.com/portal\?view=1'
+        }
+    }
+
+    Context 'Branding' {
+        It 'uses the tenant name of the results and no picture when nothing is given' {
+            $file = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder -Audience Executive)[0]
+
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Match 'Prepared for Fixture Tenant'
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Not -Match 'rIdCover'
+        }
+
+        It 'reads the name and the colour from the branding file' {
+            $brandingPath = Join-Path $script:Folder 'branding.json'
+            '{ "PreparedBy": "Fixture Consulting", "AccentColor": "aa0000" }' | Set-Content -Path $brandingPath
+
+            $file = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder -Audience Executive -BrandingFile $brandingPath)[0]
+
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Match 'Prepared by Fixture Consulting for Fixture Tenant'
+            (Get-DocxPart -Path $file.FullName -Part 'word/styles.xml') | Should -Match 'w:color w:val="AA0000"'
+        }
+
+        It 'lets a parameter win over the branding file' {
+            $brandingPath = Join-Path $script:Folder 'branding.json'
+            '{ "PreparedBy": "Fixture Consulting" }' | Set-Content -Path $brandingPath
+
+            $file = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder -Audience Executive -BrandingFile $brandingPath -PreparedBy 'Someone Else' -PreparedFor 'Other Org')[0]
+
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Match 'Prepared by Someone Else for Other Org'
+        }
+
+        It 'puts a PNG cover picture named in the branding file into the document' {
+            # A 1x1 PNG.
+            $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+            [System.IO.File]::WriteAllBytes((Join-Path $script:Folder 'cover.png'), $png)
+            $brandingPath = Join-Path $script:Folder 'branding.json'
+            '{ "CoverImage": "cover.png" }' | Set-Content -Path $brandingPath
+
+            $file = @(Get-FakeResult | Export-MtWordReport -OutputFolder $script:Folder -Audience Executive -BrandingFile $brandingPath)[0]
+
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Match 'r:embed="rIdCover"'
+            (Get-DocxPart -Path $file.FullName -Part 'word/_rels/document.xml.rels') | Should -Match 'Target="media/cover.png"'
+        }
+    }
+
+    Context 'Results without a usable score' {
+        It 'says how to turn the score on when the results hold none' {
+            { [pscustomobject]@{ TenantName = 'Fixture Tenant' } | Export-MtWordReport -OutputFolder $script:Folder } | Should -Throw '*MicrosoftScores*SecureScore*'
+        }
+
+        It 'gives the reason when the score could not be read' {
+            $result = [pscustomobject]@{ MicrosoftScores = [pscustomobject]@{ SecureScore = [pscustomobject]@{ Status = 'NotAuthorized'; Reason = 'Forbidden' } } }
+
+            { $result | Export-MtWordReport -OutputFolder $script:Folder } | Should -Throw '*NotAuthorized*Forbidden*'
+        }
+
+        It 'fails clearly when the results file does not exist' {
+            { Export-MtWordReport -Path (Join-Path $script:Folder 'missing.json') } | Should -Throw '*was not found*'
+        }
+    }
+
+    Context 'Helpers' {
+        It 'removes the tenant ID from a link and keeps the other parameters' {
+            $relationships = [System.Collections.Generic.List[string]]::new()
+
+            Get-MtWordLink -Url "https://example.com/a?tid=$($script:FakeTenantId)&b=2" -Text 'Open' -Relationship $relationships | Should -Match 'w:hyperlink'
+
+            $relationships[0] | Should -Match 'Target="https://example.com/a\?b=2"'
+        }
+
+        It 'returns plain text for an address that is not http or https' {
+            $relationships = [System.Collections.Generic.List[string]]::new()
+
+            Get-MtWordLink -Url 'javascript:alert(1)' -Text 'Open' -Relationship $relationships | Should -Not -Match 'w:hyperlink'
+
+            $relationships.Count | Should -Be 0
+        }
+
+        It 'turns list items into bullets and escapes the text' {
+            $relationships = [System.Collections.Generic.List[string]]::new()
+
+            $xml = ConvertFrom-MtWordHtml -Html '<ol><li>One &amp; two</li><li>Three</li></ol>' -Relationship $relationships
+
+            ([regex]::Matches($xml, '<w:p>')).Count | Should -Be 2
+            $xml | Should -Match 'One &amp; two'
+            $xml | Should -Match ([string][char]0x2022)
+        }
+
+        It 'returns nothing for empty HTML' {
+            ConvertFrom-MtWordHtml -Html '' -Relationship ([System.Collections.Generic.List[string]]::new()) | Should -BeNullOrEmpty
+        }
+
+        It 'names the product area of a known service and keeps an unknown one under its own name' {
+            (Get-MtSecureScoreProductArea -Service 'MDO').Area | Should -Be 'Email protection (Defender for Office 365)'
+            (Get-MtSecureScoreProductArea -Service 'MDA_Example').Product | Should -Be 'Microsoft Defender for Cloud Apps'
+            (Get-MtSecureScoreProductArea -Service 'SomethingNew').Area | Should -Be 'Other (SomethingNew)'
+        }
+
+        It 'reads the size of a PNG and reports an unknown format as zero' {
+            $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+
+            (Get-MtWordImageSize -Bytes $png).Width | Should -Be 1
+            (Get-MtWordImageSize -Bytes ([byte[]](1, 2, 3))).Width | Should -Be 0
+        }
+    }
+}
