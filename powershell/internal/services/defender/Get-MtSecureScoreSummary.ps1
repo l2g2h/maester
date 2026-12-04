@@ -6,7 +6,8 @@
     .DESCRIPTION
         Reads the daily Microsoft Secure Score snapshots from Microsoft Graph and returns the figures the report
         shows beside Maester's own results: the latest score and its maximum, the score of each earlier day,
-        the score per control category and the averages Microsoft publishes for comparison.
+        the score per control category and the averages Microsoft publishes for comparison (all tenants, and
+        tenants of a similar size), overall and per category.
 
         This is opt-in. It reads only when the Microsoft Graph session already holds SecurityEvents.Read.All
         (or SecurityEvents.ReadWrite.All), a permission that is not among the default scopes of Connect-Maester.
@@ -125,11 +126,39 @@
                 }
             })
 
-    # The averages Microsoft publishes with the latest snapshot, as Microsoft Graph returns them.
+    # The averages Microsoft publishes with the latest snapshot. averageScore is a percentage: the Defender
+    # portal shows the TotalSeats value as "Organizations of a similar size", out of 100. The seat range and
+    # the per-category averages are in the response but not in the averageComparativeScore reference, so each
+    # is read only when present.
+    $readProperty = {
+        param($InputObject, [string] $Name)
+        $property = $InputObject.PSObject.Properties[$Name]
+        if ($property) { return $property.Value }
+        return $null
+    }
+    $categoryNames = [ordered]@{ apps = 'Apps'; data = 'Data'; device = 'Device'; identity = 'Identity'; infrastructure = 'Infrastructure' }
     $comparative = @(@($latest.averageComparativeScores) | Where-Object { $_ -and $_.basis } | ForEach-Object {
+            $entry = $_
+            $entryCategories = @(foreach ($key in $categoryNames.Keys) {
+                    $average = & $readProperty $entry "${key}Score"
+                    $max = & $readProperty $entry "${key}ScoreMax"
+                    # A category with no maximum has nothing to compare against.
+                    if ($null -ne $average -and $null -ne $max -and [double]$max -gt 0) {
+                        [pscustomobject]@{
+                            Category     = $categoryNames[$key]
+                            AverageScore = [math]::Round([double]$average, 2)
+                            MaxScore     = [math]::Round([double]$max, 2)
+                        }
+                    }
+                })
+            $seatFrom = & $readProperty $entry 'SeatSizeRangeLowerValue'
+            $seatTo = & $readProperty $entry 'SeatSizeRangeUpperValue'
             [pscustomobject]@{
-                Basis        = [string]$_.basis
-                AverageScore = if ($null -ne $_.averageScore) { [math]::Round([double]$_.averageScore, 2) } else { $null }
+                Basis             = [string]$entry.basis
+                AveragePercentage = if ($null -ne $entry.averageScore) { [math]::Round([double]$entry.averageScore, 2) } else { $null }
+                SeatSizeFrom      = if ($seatFrom -match '^\d+$') { [int]$seatFrom } else { $null }
+                SeatSizeTo        = if ($seatTo -match '^\d+$') { [int]$seatTo } else { $null }
+                Categories        = $entryCategories
             }
         })
 

@@ -33,7 +33,12 @@
                         (Get-FakeControlScore -Name 'dlp_datalossprevention' -Score 0 -Category 'Data')
                     ) -Averages @(
                         [pscustomobject]@{ basis = 'AllTenants'; averageScore = 41.256 },
-                        [pscustomobject]@{ basis = 'TotalSeats'; averageScore = 47.5 }
+                        [pscustomobject]@{
+                            basis = 'TotalSeats'; averageScore = 47.5
+                            SeatSizeRangeLowerValue = '101'; SeatSizeRangeUpperValue = '250'
+                            appsScore = 30.126; appsScoreMax = 90; dataScore = 1.5; dataScoreMax = 6
+                            identityScore = 20; identityScoreMax = 40; infrastructureScore = 0; infrastructureScoreMax = 0
+                        }
                     )),
                 (Get-FakeSnapshot -Date '2026-11-02T00:00:00Z' -Current 120 -Max 300),
                 (Get-FakeSnapshot -Date '2026-11-01T00:00:00Z' -Current 100 -Max 250)
@@ -159,12 +164,36 @@
     }
 
     Context 'Comparison' {
-        It 'returns the averages of the latest snapshot as Microsoft Graph gives them' {
+        It 'returns the averages of the latest snapshot as percentages' {
             $comparative = @((Get-MtSecureScoreSummary).Comparative)
 
             $comparative.Count | Should -Be 2
-            ($comparative | Where-Object Basis -EQ 'AllTenants').AverageScore | Should -Be 41.26
-            ($comparative | Where-Object Basis -EQ 'TotalSeats').AverageScore | Should -Be 47.5
+            ($comparative | Where-Object Basis -EQ 'AllTenants').AveragePercentage | Should -Be 41.26
+            ($comparative | Where-Object Basis -EQ 'TotalSeats').AveragePercentage | Should -Be 47.5
+        }
+
+        It 'returns the seat range of the similar-size comparison' {
+            $similar = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'TotalSeats'
+
+            $similar.SeatSizeFrom | Should -Be 101
+            $similar.SeatSizeTo | Should -Be 250
+        }
+
+        It 'returns the average of each category that has a maximum' {
+            $similar = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'TotalSeats'
+            $categories = @($similar.Categories)
+
+            $categories.Category | Should -Be @('Apps', 'Data', 'Identity')
+            ($categories | Where-Object Category -EQ 'Apps').AverageScore | Should -Be 30.13
+            ($categories | Where-Object Category -EQ 'Apps').MaxScore | Should -Be 90
+        }
+
+        It 'returns no seat range and no categories when Microsoft Graph gives only the documented properties' {
+            $all = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'AllTenants'
+
+            $all.SeatSizeFrom | Should -BeNullOrEmpty
+            $all.SeatSizeTo | Should -BeNullOrEmpty
+            @($all.Categories).Count | Should -Be 0
         }
     }
 
