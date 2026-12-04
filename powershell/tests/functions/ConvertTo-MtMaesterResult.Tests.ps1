@@ -244,7 +244,7 @@ Describe 'ConvertTo-MtMaesterResult' {
     }
 
     It 'Adds the Microsoft Secure Score summary when the helper returns one' {
-        Mock Get-MtSetting -ModuleName Maester { , @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { [PSCustomObject]@{ Status = 'Available'; CurrentScore = 150; MaxScore = 300; Percentage = 50 } }
 
         InModuleScope Maester {
@@ -289,7 +289,7 @@ Describe 'ConvertTo-MtMaesterResult' {
     }
 
     It 'Leaves MicrosoftScores out when the helper returns nothing' {
-        Mock Get-MtSetting -ModuleName Maester { , @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { }
 
         InModuleScope Maester {
@@ -311,7 +311,7 @@ Describe 'ConvertTo-MtMaesterResult' {
     }
 
     It 'Still converts when reading the Microsoft Secure Score fails' {
-        Mock Get-MtSetting -ModuleName Maester { , @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
+        Mock Get-MtSetting -ModuleName Maester { @('SecureScore') } -ParameterFilter { $Name -eq 'MicrosoftScores' }
         Mock Get-MtSecureScoreSummary -ModuleName Maester { throw 'unexpected' }
 
         InModuleScope Maester {
