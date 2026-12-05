@@ -12,6 +12,38 @@ This page is the one place that explains the fork from setup to finished documen
 - **Verified**: done and checked, and the step says how.
 - **Not yet verified**: written from the code and Maester's documentation, not yet run end to end. Expect corrections.
 
+## The quick way
+
+One script does steps 3 to 7 below: it checks the requirements, loads the fork, signs in, runs Maester with Secure
+Score turned on and writes the Word documents.
+
+```powershell
+git clone https://github.com/l2g2h/maester-secure-score C:\Tools\maester-secure-score
+mkdir C:\MaesterRuns\Fabrikam
+cd C:\MaesterRuns\Fabrikam
+C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -ScoreOnly
+```
+
+Everything lands in `.\Output\<date-time>\` under the folder you run it from: Maester's report and results file, and
+the three Word documents.
+
+| Option | What it does |
+|---|---|
+| `-ScoreOnly` | Runs only the Secure Score check and signs in asking for `SecurityEvents.Read.All` alone. Fast, and the fewest permissions. Leave it out to run all of Maester's tests. |
+| `-BrandingFile`, `-PreparedBy`, `-PreparedFor` | Your name, cover picture and colour, as in [section 7](#7-write-the-word-documents) |
+| `-Audience` | Which of the three documents to write |
+| `-SkipConnect` | Uses a session you already signed in, for example with your own app registration |
+| `-SkipInstall` | Does not install a missing module; stops and says what is missing |
+| `-Quiet` | Shows the numbered steps only |
+
+`Get-Help C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -Full` lists everything.
+
+*Verified offline: the script ran from start to finish against a stand-in for Microsoft Graph that served sample data
+of a real tenant, and produced the results file and the three documents. Not yet verified: the sign-in itself and the
+module install, which need a real session.*
+
+The rest of this page explains each step, for when you want to do them one at a time.
+
 ## Contents
 
 1. [What this fork adds](#1-what-this-fork-adds)
@@ -225,7 +257,8 @@ the install command. See [Maester Packs](./website/docs/packs/index.md) for how 
 | Secure Score figures match the Defender portal | Verified against one real tenant: the scored actions add up to the score, the category percentages match, and the number of open actions matches |
 | Unit tests | Pass on Linux and Windows in this repository's checks for everything merged |
 | Word documents | Schema-valid; render in LibreOffice. Not opened in Microsoft Word yet |
-| A full run: load the fork, sign in, `Invoke-Maester`, `Export-MtWordReport` | Not done yet |
+| A full run: load the fork, `Invoke-Maester`, `Export-MtWordReport` | Done offline with the run script against a stand-in for Microsoft Graph serving sample data. Not yet done against a live tenant |
+| Loading the fork by path and signing in on a real PC | Done once on a test tenant, for the Copilot readiness pack |
 | Sign-in with an app registration | Not done yet |
 | The added checks from the Maester project | Not run against a tenant from this fork |
 | The Copilot readiness pack with this fork | Not done yet |
