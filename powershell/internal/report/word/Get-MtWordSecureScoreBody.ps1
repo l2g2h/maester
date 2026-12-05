@@ -184,7 +184,9 @@
 
         # ---- Categories against similar organizations
         $peerByCategory = @{}
-        if ($similar) { foreach ($entry in @($similar.Categories)) { if ($entry -and [double]$entry.MaxScore -gt 0) { $peerByCategory[[string]$entry.Category] = [math]::Round(([double]$entry.AverageScore / [double]$entry.MaxScore) * 100, 1) } } }
+        foreach ($entry in @(& $read $SecureScore 'ComparativeCategories')) {
+            if ($entry -and $entry.Basis -eq 'TotalSeats' -and [double]$entry.MaxScore -gt 0) { $peerByCategory[[string]$entry.Category] = [math]::Round(([double]$entry.AverageScore / [double]$entry.MaxScore) * 100, 1) }
+        }
         $categoryRows = [System.Collections.Generic.List[object]]::new()
         $widest = $null
         foreach ($category in @($SecureScore.Categories)) {
@@ -206,9 +208,11 @@
             [void]$xml.Append((Get-MtWordParagraph -Text "The widest gap to similar organizations is in $($widest.Category): you are at $(& $number $widest.Own 1)%, they average $(& $number $widest.Peer 1)%." -Bullet))
         }
 
+        $comparisonAt = & $toUtc (& $read $SecureScore 'ComparativeAsOf')
+        $comparisonDay = if ($comparisonAt -and $comparisonAt.ToString('yyyy-MM-dd', $invariant) -ne $asOf) { ", as of $($comparisonAt.ToString('yyyy-MM-dd', $invariant))" } else { '' }
         $measureRows = [System.Collections.Generic.List[object]]::new()
         $measureRows.Add(@('Your organization', "$(& $number $percentage)%", "$(& $number $SecureScore.CurrentScore) of $(& $number $maxScore) points on $asOf"))
-        if ($similar -and $null -ne $similar.AveragePercentage) { $measureRows.Add(@("Similar size$seatRange", "$(& $number $similar.AveragePercentage)%", 'Average reported by Microsoft for tenants in the same seat range')) }
+        if ($similar -and $null -ne $similar.AveragePercentage) { $measureRows.Add(@("Similar size$seatRange", "$(& $number $similar.AveragePercentage)%", "Average reported by Microsoft for tenants in the same seat range$comparisonDay")) }
         if ($allTenants -and $null -ne $allTenants.AveragePercentage) { $measureRows.Add(@('All tenants', "$(& $number $allTenants.AveragePercentage)%", 'Average reported by Microsoft across all tenants')) }
         [void]$xml.Append((Get-MtWordParagraph -Text ''))
         [void]$xml.Append((Get-MtWordTable -Header 'Measure', 'Score', 'What it means' -Row $measureRows.ToArray() -Width 3600, 1700, 4060))
@@ -245,10 +249,17 @@
 
         if ($categoryRows.Count -gt 0) {
             [void]$xml.Append((Get-MtWordParagraph -Text 'Where you stand by category' -Style Heading1))
-            [void]$xml.Append((Get-MtWordParagraph -Text 'Secure Score groups its actions into categories. The table compares your share of the available points in each category with the average for organizations of a similar size.'))
-            [void]$xml.Append((Get-MtWordTable -Header 'Category', 'Your points', 'Your score', 'Similar size', 'Difference' -Row $categoryRows.ToArray() -Width 2300, 2000, 1700, 1900, 1460))
-            [void]$xml.Append((& $note "The per-category averages come from Microsoft's Secure Score data. Microsoft publishes them with the score but does not describe them in its reference documentation, so treat them as indicative."))
-            [void]$xml.Append((& $note "Green: at or ahead of similar organizations. Yellow: within 10 points behind. Red: more than 10 points behind. These colours are this report's convention, not a Microsoft rating."))
+            if ($peerByCategory.Count -gt 0) {
+                [void]$xml.Append((Get-MtWordParagraph -Text 'Secure Score groups its actions into categories. The table compares your share of the available points in each category with the average for organizations of a similar size.'))
+                [void]$xml.Append((Get-MtWordTable -Header 'Category', 'Your points', 'Your score', 'Similar size', 'Difference' -Row $categoryRows.ToArray() -Width 2300, 2000, 1700, 1900, 1460))
+                [void]$xml.Append((& $note "The per-category averages come from Microsoft's Secure Score data. Microsoft publishes them with the score but does not describe them in its reference documentation, so treat them as indicative."))
+                [void]$xml.Append((& $note "Green: at or ahead of similar organizations. Yellow: within 10 points behind. Red: more than 10 points behind. These colours are this report's convention, not a Microsoft rating."))
+            } else {
+                # Microsoft gave no averages per category for this run: show the tenant's own figures only.
+                [void]$xml.Append((Get-MtWordParagraph -Text 'Secure Score groups its actions into categories. The table shows your share of the available points in each. Microsoft gave no averages for similar organizations with this score, so there is no comparison.'))
+                $ownRows = @($categoryRows | ForEach-Object { , @($_[0], $_[1], $_[2]) })
+                [void]$xml.Append((Get-MtWordTable -Header 'Category', 'Your points', 'Your score' -Row $ownRows -Width 3600, 3000, 2760))
+            }
         }
 
         # ---- Projects
