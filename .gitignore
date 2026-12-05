@@ -573,3 +573,5 @@ website/src/data/catalog-history.json
 website/public/readme/
 website/docs/commands/*.mdx
 !website/docs/commands/readme.mdx
+# Run output of Invoke-SecureScoreReport.ps1: holds tenant data, never commit it
+/Output/
