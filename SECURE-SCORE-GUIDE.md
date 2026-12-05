@@ -35,11 +35,11 @@ This page is the one place that explains the fork from setup to finished documen
 |---|---|---|
 | Secure Score in the results | A run can add the tenant's Microsoft Secure Score to its results: the score, up to 90 days of history, the score per category, Microsoft's averages for similar organizations, and every improvement action with Microsoft's remediation text. Off by default. | Merged here |
 | One result per Secure Score action | Check MT.1264, copied unchanged from a pull request in the Maester project | Merged here |
+| Microsoft scores in the HTML report | When a run includes Secure Score, Maester's HTML report shows it: a section on the overview and a "Microsoft scores" page with the comparison to similar organizations, the trend, the score per category, the open actions by product and every open action, each opening its Maester result. Azure secure score and the Defender for Endpoint exposure score show as "Not connected"; they are not read yet. A run without the scores shows nothing. | Pull request open |
 | `Export-MtWordReport` | Writes the Secure Score as three Word documents: an executive summary, a technical action list and an implementation plan | Pull request open |
 | Defender for Endpoint, Entra ID Protection and Intune checks | Ten checks copied from pull requests in the Maester project | Pull request open |
 | Copilot readiness pack | A separate add-on in its own repository, installed into Maester | In progress |
 
-Not built yet: the "Microsoft scores" panel in the HTML report.
 
 ## 2. What you need
 

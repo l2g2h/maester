@@ -144,20 +144,24 @@
         return $null
     }
     $categoryNames = [ordered]@{ apps = 'Apps'; data = 'Data'; device = 'Device'; identity = 'Identity'; infrastructure = 'Infrastructure' }
+    # The per-category averages are a flat list beside Comparative, not nested inside it: the results file is
+    # written to a depth that a list inside a list item does not survive.
+    $comparativeCategories = [System.Collections.Generic.List[object]]::new()
     $comparative = @(@($latest.averageComparativeScores) | Where-Object { $_ -and $_.basis } | ForEach-Object {
             $entry = $_
-            $entryCategories = @(foreach ($key in $categoryNames.Keys) {
-                    $average = & $readProperty $entry "${key}Score"
-                    $max = & $readProperty $entry "${key}ScoreMax"
-                    # A category with no maximum has nothing to compare against.
-                    if ($null -ne $average -and $null -ne $max -and [double]$max -gt 0) {
-                        [pscustomobject]@{
+            foreach ($key in $categoryNames.Keys) {
+                $average = & $readProperty $entry "${key}Score"
+                $max = & $readProperty $entry "${key}ScoreMax"
+                # A category with no maximum has nothing to compare against.
+                if ($null -ne $average -and $null -ne $max -and [double]$max -gt 0) {
+                    $comparativeCategories.Add([pscustomobject]@{
+                            Basis        = [string]$entry.basis
                             Category     = $categoryNames[$key]
                             AverageScore = [math]::Round([double]$average, 2)
                             MaxScore     = [math]::Round([double]$max, 2)
-                        }
-                    }
-                })
+                        })
+                }
+            }
             $seatFrom = & $readProperty $entry 'SeatSizeRangeLowerValue'
             $seatTo = & $readProperty $entry 'SeatSizeRangeUpperValue'
             [pscustomobject]@{
@@ -165,7 +169,6 @@
                 AveragePercentage = if ($null -ne $entry.averageScore) { [math]::Round([double]$entry.averageScore, 2) } else { $null }
                 SeatSizeFrom      = if ($seatFrom -match '^\d+$') { [int]$seatFrom } else { $null }
                 SeatSizeTo        = if ($seatTo -match '^\d+$') { [int]$seatTo } else { $null }
-                Categories        = $entryCategories
             }
         })
 
@@ -228,16 +231,17 @@
         } | Sort-Object -Property Service, Title)
 
     return [pscustomobject]@{
-        Status          = 'Available'
-        Reason          = $null
-        CreatedAt       = & $toDate $latest.createdDateTime
-        CurrentScore    = [math]::Round([double]$latest.currentScore, 2)
-        MaxScore        = [math]::Round([double]$latest.maxScore, 2)
-        Percentage      = & $toPercent $latest.currentScore $latest.maxScore
-        Comparative     = $comparative
-        Categories      = $categories
-        Trend           = $trend
-        Actions         = $actions
-        UnscoredActions = $unscoredActions
+        Status                = 'Available'
+        Reason                = $null
+        CreatedAt             = & $toDate $latest.createdDateTime
+        CurrentScore          = [math]::Round([double]$latest.currentScore, 2)
+        MaxScore              = [math]::Round([double]$latest.maxScore, 2)
+        Percentage            = & $toPercent $latest.currentScore $latest.maxScore
+        Comparative           = $comparative
+        ComparativeCategories = $comparativeCategories.ToArray()
+        Categories            = $categories
+        Trend                 = $trend
+        Actions               = $actions
+        UnscoredActions       = $unscoredActions
     }
 }

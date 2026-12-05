@@ -169,6 +169,11 @@ without that score.
 
 The figures are written to `MicrosoftScores` in the results file. They do not change the result of any test.
 
+The HTML report then shows a **Microsoft scores** section on the overview and a page of its own: the score against
+similar-size organizations, its trend, the score per category, the open actions by product and every open action,
+which opens the matching result when the run included the Secure Score check. A run without the setting shows none
+of this.
+
 ## How Settings Are Merged
 
 When several files are found, each one merges over the one before:

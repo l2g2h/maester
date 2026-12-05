@@ -185,9 +185,8 @@
             $similar.SeatSizeTo | Should -Be 250
         }
 
-        It 'returns the average of each category that has a maximum' {
-            $similar = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'TotalSeats'
-            $categories = @($similar.Categories)
+        It 'returns the average of each category that has a maximum, as a flat list' {
+            $categories = @((Get-MtSecureScoreSummary).ComparativeCategories | Where-Object Basis -EQ 'TotalSeats')
 
             $categories.Category | Should -Be @('Apps', 'Data', 'Identity')
             ($categories | Where-Object Category -EQ 'Apps').AverageScore | Should -Be 30.13
@@ -195,11 +194,25 @@
         }
 
         It 'returns no seat range and no categories when Microsoft Graph gives only the documented properties' {
-            $all = @((Get-MtSecureScoreSummary).Comparative) | Where-Object Basis -EQ 'AllTenants'
+            $result = Get-MtSecureScoreSummary
+            $all = @($result.Comparative) | Where-Object Basis -EQ 'AllTenants'
 
             $all.SeatSizeFrom | Should -BeNullOrEmpty
             $all.SeatSizeTo | Should -BeNullOrEmpty
-            @($all.Categories).Count | Should -Be 0
+            @($result.ComparativeCategories | Where-Object Basis -EQ 'AllTenants').Count | Should -Be 0
+        }
+
+        It 'survives the depth the results file is written to' {
+            # Invoke-Maester writes the results with ConvertTo-Json -Depth 5, with the summary two levels down.
+            $results = [pscustomobject]@{ MicrosoftScores = [pscustomobject]@{ SecureScore = Get-MtSecureScoreSummary } }
+
+            $read = ($results | ConvertTo-Json -Depth 5 -WarningAction SilentlyContinue | ConvertFrom-Json).MicrosoftScores.SecureScore
+
+            ($read.ComparativeCategories | Where-Object { $_.Basis -eq 'TotalSeats' -and $_.Category -eq 'Apps' }).MaxScore | Should -Be 90
+            ($read.Comparative | Where-Object Basis -EQ 'TotalSeats').SeatSizeTo | Should -Be 250
+            ($read.Categories | Where-Object Category -EQ 'Identity').CurrentScore | Should -Be 14
+            ($read.Actions | Where-Object Id -EQ 'AdminMFAV2').Threats | Should -Be 'Account Breach'
+            @($read.Trend).Count | Should -Be 3
         }
     }
 

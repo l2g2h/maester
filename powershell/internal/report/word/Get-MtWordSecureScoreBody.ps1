@@ -184,7 +184,9 @@
 
         # ---- Categories against similar organizations
         $peerByCategory = @{}
-        if ($similar) { foreach ($entry in @($similar.Categories)) { if ($entry -and [double]$entry.MaxScore -gt 0) { $peerByCategory[[string]$entry.Category] = [math]::Round(([double]$entry.AverageScore / [double]$entry.MaxScore) * 100, 1) } } }
+        foreach ($entry in @(& $read $SecureScore 'ComparativeCategories')) {
+            if ($entry -and $entry.Basis -eq 'TotalSeats' -and [double]$entry.MaxScore -gt 0) { $peerByCategory[[string]$entry.Category] = [math]::Round(([double]$entry.AverageScore / [double]$entry.MaxScore) * 100, 1) }
+        }
         $categoryRows = [System.Collections.Generic.List[object]]::new()
         $widest = $null
         foreach ($category in @($SecureScore.Categories)) {

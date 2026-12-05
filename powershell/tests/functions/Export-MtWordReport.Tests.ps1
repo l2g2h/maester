@@ -44,11 +44,12 @@
                         MaxScore        = 60
                         Percentage      = 50
                         Comparative     = @(
-                            [pscustomobject]@{ Basis = 'AllTenants'; AveragePercentage = 41.5; SeatSizeFrom = $null; SeatSizeTo = $null; Categories = @() },
-                            [pscustomobject]@{
-                                Basis = 'TotalSeats'; AveragePercentage = 62.5; SeatSizeFrom = 101; SeatSizeTo = 250
-                                Categories = @([pscustomobject]@{ Category = 'Identity'; AverageScore = 24; MaxScore = 30 }, [pscustomobject]@{ Category = 'Apps'; AverageScore = 6; MaxScore = 30 })
-                            }
+                            [pscustomobject]@{ Basis = 'AllTenants'; AveragePercentage = 41.5; SeatSizeFrom = $null; SeatSizeTo = $null },
+                            [pscustomobject]@{ Basis = 'TotalSeats'; AveragePercentage = 62.5; SeatSizeFrom = 101; SeatSizeTo = 250 }
+                        )
+                        ComparativeCategories = @(
+                            [pscustomobject]@{ Basis = 'TotalSeats'; Category = 'Identity'; AverageScore = 24; MaxScore = 30 },
+                            [pscustomobject]@{ Basis = 'TotalSeats'; Category = 'Apps'; AverageScore = 6; MaxScore = 30 }
                         )
                         Categories      = @(
                             [pscustomobject]@{ Category = 'Apps'; Controls = 2; CurrentScore = 20; MaxScore = 30; Percentage = 66.67 },
@@ -153,6 +154,16 @@
             $script:Executive | Should -Match '2 of your 4 scored actions are still open\. Completing all of them is worth 30 points'
             $script:Executive | Should -Match 'Identity and sign-in \(Microsoft Entra ID\)'
             $script:Executive | Should -Match 'Require MFA for administrators'
+        }
+
+        It 'compares each category with similar-size organizations, also from a results file' {
+            $script:Executive | Should -Match 'The widest gap to similar organizations is in Identity: you are at 33\.3%, they average 80%'
+
+            $resultsPath = Join-Path $script:Folder 'FromFile.json'
+            Get-FakeResult | ConvertTo-Json -Depth 5 -WarningAction SilentlyContinue | Set-Content -Path $resultsPath
+            $file = @(Export-MtWordReport -Path $resultsPath -Audience Executive -OutputFolder (Join-Path $script:Folder 'from-file'))[0]
+
+            (Get-DocxPart -Path $file.FullName -Part 'word/document.xml') | Should -Match 'they average 80%'
         }
 
         It 'shows the trend when the run holds more than one day' {
