@@ -1,0 +1,211 @@
+﻿<#
+.SYNOPSIS
+    Runs Maester from this fork with Microsoft Secure Score turned on and writes the Word documents.
+
+.DESCRIPTION
+    One command for the whole path the guide (SECURE-SCORE-GUIDE.md) describes:
+
+    1. Checks PowerShell and the Microsoft.Graph.Authentication module, and installs the module for the
+       current user when it is missing.
+    2. Loads Maester from this clone.
+    3. Signs in with the permission Secure Score needs.
+    4. Runs Maester with Secure Score turned on.
+    5. Writes the executive summary, the technical action list and the implementation plan.
+
+    Everything is written to a new folder, Output\<date-time>, under the folder you run it from. Run it from
+    a working folder outside this clone, one per tenant, so results never end up in the repository.
+
+    It shows what it is doing as it goes. Use -Quiet for less.
+
+.PARAMETER OutputRoot
+    The folder that gets a new sub-folder for this run. By default Output under the current folder.
+
+.PARAMETER ScoreOnly
+    Runs only the Secure Score check (MT.1264) instead of all of Maester's tests, and signs in asking for
+    SecurityEvents.Read.All only. Much faster, needs far fewer permissions, and is enough for the Word
+    documents.
+
+.PARAMETER ConfigPath
+    A maester-config.json to use for the run. By default the one in the current folder, when there is one.
+    Secure Score is turned on for this run whatever the file says.
+
+.PARAMETER Audience
+    Which documents to write: Executive, Technical, Implementation. By default all three.
+
+.PARAMETER BrandingFile
+    A JSON file with PreparedBy, CoverImage, CoverImageWidthInches and AccentColor. See the guide.
+
+.PARAMETER PreparedBy
+    Who prepared the report, shown on the cover.
+
+.PARAMETER PreparedFor
+    The organization the report is for, shown on the cover. By default the tenant name.
+
+.PARAMETER SkipConnect
+    Does not sign in. Use it when the session is already connected with SecurityEvents.Read.All, for example
+    with your own app registration through Connect-MgGraph.
+
+.PARAMETER SkipInstall
+    Does not install a missing module; stops and says what is missing.
+
+.PARAMETER Quiet
+    Shows only the numbered steps, not Maester's own detailed messages.
+
+.EXAMPLE
+    C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -ScoreOnly
+
+    From a working folder: signs in, reads Secure Score and writes the three documents to .\Output\<date-time>.
+
+.EXAMPLE
+    C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -BrandingFile ~\maester-branding.json -PreparedFor 'Fabrikam'
+
+    Runs all of Maester's tests and writes the documents with your cover picture and both names.
+#>
+[CmdletBinding()]
+param(
+    [string] $OutputRoot = (Join-Path -Path (Get-Location).ProviderPath -ChildPath 'Output'),
+
+    [switch] $ScoreOnly,
+
+    [string] $ConfigPath,
+
+    [ValidateSet('Executive', 'Technical', 'Implementation')]
+    [string[]] $Audience = @('Executive', 'Technical', 'Implementation'),
+
+    [string] $BrandingFile,
+
+    [string] $PreparedBy,
+
+    [string] $PreparedFor,
+
+    [switch] $SkipConnect,
+
+    [switch] $SkipInstall,
+
+    [switch] $Quiet
+)
+
+$ErrorActionPreference = 'Stop'
+$started = Get-Date
+$detail = -not $Quiet
+$requiredScope = 'SecurityEvents.Read.All'
+$graphModule = 'Microsoft.Graph.Authentication'
+$graphModuleVersion = [version]'2.27.0'
+
+function Write-Step {
+    param([int] $Number, [string] $Text)
+    $elapsed = [int]((Get-Date) - $started).TotalSeconds
+    Write-Information -MessageData ("[{0}/5] {1}  (+{2}s)" -f $Number, $Text, $elapsed) -InformationAction Continue
+}
+function Write-Note {
+    param([string] $Text)
+    Write-Information -MessageData "      $Text" -InformationAction Continue
+}
+
+# ---- 1. Requirements
+Write-Step 1 'Checking requirements'
+if ($PSVersionTable.PSVersion -lt [version]'7.4') {
+    throw "PowerShell 7.4 or later is needed. This is $($PSVersionTable.PSVersion). Install it from https://aka.ms/powershell and run this in 'pwsh'."
+}
+Write-Note "PowerShell $($PSVersionTable.PSVersion)"
+
+$installed = Get-Module -ListAvailable -Name $graphModule | Sort-Object -Property Version -Descending | Select-Object -First 1
+if (-not $installed -or $installed.Version -lt $graphModuleVersion) {
+    if ($SkipInstall) {
+        throw "$graphModule $graphModuleVersion or later is needed. Install it with: Install-Module $graphModule -Scope CurrentUser"
+    }
+    Write-Note "$graphModule $graphModuleVersion or later is missing. Installing it for the current user from the PowerShell Gallery."
+    Install-Module -Name $graphModule -MinimumVersion $graphModuleVersion -Scope CurrentUser -Force -AllowClobber
+    $installed = Get-Module -ListAvailable -Name $graphModule | Sort-Object -Property Version -Descending | Select-Object -First 1
+}
+Write-Note "$graphModule $($installed.Version)"
+
+# ---- 2. Load Maester from this clone
+Write-Step 2 'Loading Maester from this fork'
+$manifest = Join-Path -Path $PSScriptRoot -ChildPath 'powershell/Maester.psd1'
+if (-not (Test-Path -LiteralPath $manifest)) { throw "Maester was not found at $manifest. Run this script from its place in the clone of the fork." }
+Import-Module $manifest -Force
+if (-not (Get-Command -Name Export-MtWordReport -ErrorAction SilentlyContinue)) {
+    throw 'This copy of the fork has no Export-MtWordReport. Update the clone (git pull) and try again.'
+}
+Write-Note "Maester $((Get-Module Maester).Version) from $PSScriptRoot"
+
+# ---- 3. Sign in
+Write-Step 3 'Signing in to Microsoft Graph'
+$hasScope = { $context = Get-MgContext; [bool]($context -and ($context.Scopes -contains $requiredScope -or $context.Scopes -contains 'SecurityEvents.ReadWrite.All')) }
+if ($SkipConnect) {
+    Write-Note 'Skipped: using the session that is already connected.'
+} elseif (& $hasScope) {
+    Write-Note "Already signed in as $((Get-MgContext).Account) with $requiredScope."
+} else {
+    Write-Note 'A sign-in window opens.'
+    Write-Note 'An account that is not an administrator may see "Need admin approval"; an administrator then has to consent once.'
+    if ($ScoreOnly) {
+        # Only what the Secure Score needs, so a low-privilege account has less to get approved.
+        Write-Note "Asking for $requiredScope only."
+        Connect-MgGraph -Scopes $requiredScope -NoWelcome -Verbose:$detail
+    } else {
+        Write-Note "Asking for Maester's read permissions plus $requiredScope."
+        Connect-Maester -IncludePreview -Verbose:$detail
+    }
+}
+if (-not (& $hasScope)) {
+    Write-Warning "The session does not hold $requiredScope, so Secure Score cannot be read. Sign in with an account that can consent to it, or connect with an app registration that has it, then run again with -SkipConnect."
+}
+
+# ---- 4. Run Maester with Secure Score turned on
+Write-Step 4 $(if ($ScoreOnly) { 'Running the Secure Score check' } else { 'Running Maester (all tests; this can take several minutes)' })
+$runFolder = Join-Path -Path $OutputRoot -ChildPath (Get-Date -Format 'yyyyMMdd-HHmmss')
+New-Item -Path $runFolder -ItemType Directory -Force | Out-Null
+
+if (-not $ConfigPath) {
+    $candidate = Join-Path -Path (Get-Location).ProviderPath -ChildPath 'maester-config.json'
+    if (Test-Path -LiteralPath $candidate) { $ConfigPath = $candidate }
+}
+$config = @()
+if ($ConfigPath) {
+    if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "The configuration file was not found: $ConfigPath" }
+    $config += (Resolve-Path -LiteralPath $ConfigPath).ProviderPath
+    Write-Note "Configuration: $($config[0])"
+}
+# Merged over the file, so Secure Score is on for this run whatever the file says.
+$config += @{ GlobalSettings = @{ MicrosoftScores = @('SecureScore') } }
+
+$run = @{
+    Config       = $config
+    OutputFolder = $runFolder
+    PassThru     = $true
+    Verbose      = $detail
+}
+if ($ScoreOnly) { $run.TestId = 'MT.1264' }
+# With -ScoreOnly or -SkipConnect the session may hold fewer permissions than a full run asks for.
+# Maester then runs with what the session has, and a test that lacks a permission is skipped.
+if ($ScoreOnly -or $SkipConnect) { $run.SkipGraphConnect = $true }
+$results = Invoke-Maester @run
+
+$secureScore = if ($results -and $results.PSObject.Properties['MicrosoftScores']) { $results.MicrosoftScores.SecureScore } else { $null }
+if (-not $secureScore) {
+    throw "The run finished but holds no Secure Score. The results are in $runFolder. Check that the sign-in holds $requiredScope."
+}
+if ($secureScore.Status -ne 'Available') {
+    throw "Secure Score could not be read ($($secureScore.Status)): $($secureScore.Reason). The results are in $runFolder."
+}
+Write-Note "Secure Score: $($secureScore.Percentage)% ($($secureScore.CurrentScore) of $($secureScore.MaxScore) points), $(@($secureScore.Actions).Count) scored actions."
+
+# ---- 5. Word documents
+Write-Step 5 'Writing the Word documents'
+$export = @{
+    MaesterResults = $results
+    OutputFolder   = $runFolder
+    Audience       = $Audience
+    Verbose        = $detail
+}
+if ($BrandingFile) { $export.BrandingFile = $BrandingFile }
+if ($PSBoundParameters.ContainsKey('PreparedBy')) { $export.PreparedBy = $PreparedBy }
+if ($PSBoundParameters.ContainsKey('PreparedFor')) { $export.PreparedFor = $PreparedFor }
+$documents = @(Export-MtWordReport @export)
+foreach ($document in $documents) { Write-Note $document.Name }
+
+$elapsed = [int]((Get-Date) - $started).TotalSeconds
+Write-Information -MessageData "Done in ${elapsed}s. Everything is in $runFolder" -InformationAction Continue
+Write-Information -MessageData 'These files hold data of a real tenant. Keep them out of any repository.' -InformationAction Continue
