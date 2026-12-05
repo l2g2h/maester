@@ -1,3 +1,6 @@
+> **This is a fork.** It adds Microsoft Secure Score reporting and Word documents to Maester.
+> Start with the [guide to this fork](./SECURE-SCORE-GUIDE.md).
+
 # 🔥 Maester
 
 **Monitor your Microsoft 365 tenant's security configuration using Maester!**
