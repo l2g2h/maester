@@ -18,14 +18,31 @@ One script does steps 3 to 7 below: it checks the requirements, loads the fork, 
 Score turned on and writes the Word documents.
 
 ```powershell
-git clone https://github.com/l2g2h/maester-secure-score C:\Tools\maester-secure-score
-mkdir C:\MaesterRuns\Fabrikam
-cd C:\MaesterRuns\Fabrikam
-C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -ScoreOnly
+# Once: a folder for the tools, with the clones in one place and the results in another.
+$root = "$HOME\M365Tools"
+mkdir "$root\repos", "$root\runs\secure-score", "$root\branding" -Force
+git clone https://github.com/l2g2h/maester-secure-score "$root\repos\maester-secure-score"
+
+# For each tenant: a folder of its own, then run from inside it.
+mkdir "$root\runs\secure-score\Fabrikam" -Force
+cd "$root\runs\secure-score\Fabrikam"
+& "$HOME\M365Tools\repos\maester-secure-score\Invoke-SecureScoreReport.ps1" -ScoreOnly
 ```
 
 Everything lands in `.\Output\<date-time>\` under the folder you run it from: Maester's report and results file, and
 the three Word documents.
+
+**Suggested folders.** Nothing depends on these names; they keep clones and client results apart, and give each
+tool a PowerShell window of its own, started in its `runs` folder.
+
+```text
+M365Tools\
+  repos\                         clones from GitHub; no results in here
+    maester-secure-score\
+  runs\
+    secure-score\<tenant>\Output\<date-time>\     one folder per tenant, one sub-folder per run
+  branding\                      your cover picture and branding file
+```
 
 | Option | What it does |
 |---|---|
@@ -34,13 +51,23 @@ the three Word documents.
 | `-Audience` | Which of the three documents to write |
 | `-SkipConnect` | Uses a session you already signed in, for example with your own app registration |
 | `-SkipInstall` | Does not install a missing module; stops and says what is missing |
-| `-Quiet` | Shows the numbered steps only |
+| `-Detailed` | Also shows every message Maester and the sign-in write. Without it you see five numbered steps and their results |
+| `-DisableTelemetry` | Sends no usage telemetry for this run (see below) |
 
-`Get-Help C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -Full` lists everything.
+`Get-Help "$HOME\M365Tools\repos\maester-secure-score\Invoke-SecureScoreReport.ps1" -Full` lists everything.
 
-*Verified offline: the script ran from start to finish against a stand-in for Microsoft Graph that served sample data
-of a real tenant, and produced the results file and the three documents. Not yet verified: the sign-in itself and the
-module install, which need a real session.*
+**Usage telemetry.** Maester sends usage telemetry for every run, and this fork leaves that as the Maester project
+has it. `Write-Telemetry` in the module documents what is sent: a start and an end event to `api.maester.dev` with
+a random installation ID, the Maester and PowerShell versions, the operating system, the result counts and a hash of
+the tenant ID; and, at the start, one event to PostHog that carries the tenant ID itself. No tenant name, user or
+result detail is sent. To send nothing, add `-DisableTelemetry`, or set the environment variable
+`MAESTER_DISABLE_TELEMETRY` to `1` for every Maester command in the session.
+
+*Verified: the script ran from start to finish with `-ScoreOnly` on a Windows PC against a real test tenant, in a
+session that was already signed in, and wrote the results file and the three documents in under two minutes. Not yet
+verified: the sign-in window that asks for one permission, and the module install; both were already in place on
+that PC. The first load of the module took over a minute there; Maester's contributing guide suggests excluding the
+clone's folder from antivirus scanning when loading is slow.*
 
 The rest of this page explains each step, for when you want to do them one at a time.
 
@@ -150,7 +177,7 @@ If the session does not hold the permission, the run still completes. It just ha
 From the working folder that holds `maester-config.json`:
 
 ```powershell
-cd C:\MaesterRuns\Fabrikam
+cd "$HOME\M365Tools\runs\secure-score\Fabrikam"
 Invoke-Maester
 ```
 
@@ -257,7 +284,8 @@ the install command. See [Maester Packs](./website/docs/packs/index.md) for how 
 | Secure Score figures match the Defender portal | Verified against one real tenant: the scored actions add up to the score, the category percentages match, and the number of open actions matches |
 | Unit tests | Pass on Linux and Windows in this repository's checks for everything merged |
 | Word documents | Schema-valid; render in LibreOffice. Not opened in Microsoft Word yet |
-| A full run: load the fork, `Invoke-Maester`, `Export-MtWordReport` | Done offline with the run script against a stand-in for Microsoft Graph serving sample data. Not yet done against a live tenant |
+| A full run: load the fork, `Invoke-Maester`, `Export-MtWordReport` | Verified with the run script and `-ScoreOnly` against a real test tenant on a Windows PC. A run of all of Maester's tests through the script is not done yet |
+| The script's own sign-in and module install | Not done yet; both were already in place for the verified run |
 | Loading the fork by path and signing in on a real PC | Done once on a test tenant, for the Copilot readiness pack |
 | Sign-in with an app registration | Not done yet |
 | The added checks from the Maester project | Not run against a tenant from this fork |

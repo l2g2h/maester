@@ -15,7 +15,11 @@
     Everything is written to a new folder, Output\<date-time>, under the folder you run it from. Run it from
     a working folder outside this clone, one per tenant, so results never end up in the repository.
 
-    It shows what it is doing as it goes. Use -Quiet for less.
+    It shows five numbered steps as it goes. Use -Detailed to also see every message Maester and the sign-in
+    write, for troubleshooting.
+
+    Maester sends anonymous usage telemetry for each run, as it does in the Maester project (Write-Telemetry in
+    the module says exactly what). Use -DisableTelemetry to send nothing.
 
 .PARAMETER OutputRoot
     The folder that gets a new sub-folder for this run. By default Output under the current folder.
@@ -48,8 +52,18 @@
 .PARAMETER SkipInstall
     Does not install a missing module; stops and says what is missing.
 
+.PARAMETER Detailed
+    Also shows Maester's own detailed messages and those of the sign-in. Without it only the numbered steps
+    and their results are shown.
+
+.PARAMETER DisableTelemetry
+    Sends no usage telemetry for this run. Passed to Invoke-Maester -DisableTelemetry. Without it Maester
+    behaves as it does upstream: it sends a start and an end event to the Maester project, and the start
+    event also goes to PostHog with the tenant ID. Setting the environment variable
+    MAESTER_DISABLE_TELEMETRY to 1 does the same for every Maester command.
+
 .PARAMETER Quiet
-    Shows only the numbered steps, not Maester's own detailed messages.
+    Kept so older command lines still work. The script is quiet by default now; this switch does nothing.
 
 .EXAMPLE
     C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -ScoreOnly
@@ -60,6 +74,11 @@
     C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -BrandingFile ~\maester-branding.json -PreparedFor 'Fabrikam'
 
     Runs all of Maester's tests and writes the documents with your cover picture and both names.
+
+.EXAMPLE
+    C:\Tools\maester-secure-score\Invoke-SecureScoreReport.ps1 -ScoreOnly -DisableTelemetry -Detailed
+
+    The same as the first example, sends no usage telemetry and shows every message.
 #>
 [CmdletBinding()]
 param(
@@ -82,12 +101,17 @@ param(
 
     [switch] $SkipInstall,
 
+    [switch] $Detailed,
+
+    [switch] $DisableTelemetry,
+
     [switch] $Quiet
 )
 
 $ErrorActionPreference = 'Stop'
 $started = Get-Date
-$detail = -not $Quiet
+$detail = [bool]$Detailed
+if ($Quiet) { Write-Verbose 'The script is quiet by default; -Quiet is no longer needed.' }
 $requiredScope = 'SecurityEvents.Read.All'
 $graphModule = 'Microsoft.Graph.Authentication'
 $graphModuleVersion = [version]'2.27.0'
@@ -181,6 +205,14 @@ if ($ScoreOnly) { $run.TestId = 'MT.1264' }
 # With -ScoreOnly or -SkipConnect the session may hold fewer permissions than a full run asks for.
 # Maester then runs with what the session has, and a test that lacks a permission is skipped.
 if ($ScoreOnly -or $SkipConnect) { $run.SkipGraphConnect = $true }
+if ($DisableTelemetry) {
+    $run.DisableTelemetry = $true
+    Write-Note 'Usage telemetry: off for this run.'
+} elseif ($env:MAESTER_DISABLE_TELEMETRY -and $env:MAESTER_DISABLE_TELEMETRY -notin '0', 'false') {
+    Write-Note 'Usage telemetry: off (MAESTER_DISABLE_TELEMETRY is set).'
+} else {
+    Write-Note 'Usage telemetry: on, as in Maester. Add -DisableTelemetry to send nothing.'
+}
 $results = Invoke-Maester @run
 
 $secureScore = if ($results -and $results.PSObject.Properties['MicrosoftScores']) { $results.MicrosoftScores.SecureScore } else { $null }
