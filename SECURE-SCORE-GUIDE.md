@@ -1,0 +1,264 @@
+# Guide to this fork: Secure Score reporting and added checks
+
+This repository is a fork of [Maester](https://github.com/maester365/maester). It adds Microsoft Secure Score to a
+Maester run and writes it as Word documents. It also carries checks that are still waiting for review in the Maester
+project.
+
+This page is the one place that explains the fork from setup to finished documents. Maester's own
+[README](./README.md) and documentation describe Maester itself and are left as upstream wrote them.
+
+**How to read the status marks.** Each step says whether it has been done for real:
+
+- **Verified**: done and checked, and the step says how.
+- **Not yet verified**: written from the code and Maester's documentation, not yet run end to end. Expect corrections.
+
+## Contents
+
+1. [What this fork adds](#1-what-this-fork-adds)
+2. [What you need](#2-what-you-need)
+3. [Get the fork and load it](#3-get-the-fork-and-load-it)
+4. [Turn Secure Score on](#4-turn-secure-score-on)
+5. [Sign in](#5-sign-in)
+6. [Run Maester](#6-run-maester)
+7. [Write the Word documents](#7-write-the-word-documents)
+8. [What each document is for](#8-what-each-document-is-for)
+9. [The added checks](#9-the-added-checks)
+10. [The Copilot readiness pack](#10-the-copilot-readiness-pack)
+11. [What has been verified](#11-what-has-been-verified)
+12. [Keeping the fork in step with Maester](#12-keeping-the-fork-in-step-with-maester)
+13. [What never goes into this repository](#13-what-never-goes-into-this-repository)
+14. [Where the details are](#14-where-the-details-are)
+
+## 1. What this fork adds
+
+| Addition | What it does | State |
+|---|---|---|
+| Secure Score in the results | A run can add the tenant's Microsoft Secure Score to its results: the score, up to 90 days of history, the score per category, Microsoft's averages for similar organizations, and every improvement action with Microsoft's remediation text. Off by default. | Merged here |
+| One result per Secure Score action | Check MT.1264, copied unchanged from a pull request in the Maester project | Merged here |
+| `Export-MtWordReport` | Writes the Secure Score as three Word documents: an executive summary, a technical action list and an implementation plan | Pull request open |
+| Defender for Endpoint, Entra ID Protection and Intune checks | Ten checks copied from pull requests in the Maester project | Pull request open |
+| Copilot readiness pack | A separate add-on in its own repository, installed into Maester | In progress |
+
+Not built yet: the "Microsoft scores" panel in the HTML report.
+
+## 2. What you need
+
+- **PowerShell 7.4 or later**, on Windows, Linux or macOS.
+- **The Microsoft.Graph.Authentication module**, version 2.27.0 or later:
+
+  ```powershell
+  Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
+  ```
+
+- **Git**, to get the fork.
+- **An account that can read Secure Score.** Microsoft Graph needs the `SecurityEvents.Read.All` permission for it,
+  and the Security Reader role is enough to read the score
+  ([List secureScores](https://learn.microsoft.com/graph/api/security-list-securescores)). Granting the permission
+  to the sign-in application the first time may need an administrator's consent.
+- **Microsoft Word is not needed** to write the documents, only to open them.
+
+## 3. Get the fork and load it
+
+*Not yet verified end to end.*
+
+```powershell
+git clone https://github.com/l2g2h/maester-secure-score
+Import-Module ./maester-secure-score/powershell/Maester.psd1 -Force
+```
+
+Load it by path, as shown. If the released Maester module is also installed, `Import-Module Maester` would load that
+one, which does not have these additions.
+
+To update later:
+
+```powershell
+cd ./maester-secure-score
+git pull
+Import-Module ./powershell/Maester.psd1 -Force
+```
+
+## 4. Turn Secure Score on
+
+A run reads Secure Score only when its configuration asks for it. Make a working folder for the run, outside the
+clone, and put a file named `maester-config.json` in it:
+
+```json
+{
+  "GlobalSettings": {
+    "MicrosoftScores": [ "SecureScore" ]
+  }
+}
+```
+
+Keep one working folder per tenant. The results are written beneath it, so they stay apart and out of the clone.
+
+*Verified by unit tests: without this setting a run does not read the score. Not yet verified in a real run.*
+
+## 5. Sign in
+
+*Not yet verified end to end.*
+
+**Interactive.** The preview scopes include `SecurityEvents.Read.All`:
+
+```powershell
+Connect-Maester -IncludePreview
+```
+
+**With your own app registration.** Give the app the permissions Maester lists, plus `SecurityEvents.Read.All`, then
+connect with it. See [Connect-Maester](./website/docs/connect-maester/readme.md) and
+[Connect-MgGraph authentication](https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands) for
+certificates, secrets and managed identities.
+
+If the session does not hold the permission, the run still completes. It just has no Secure Score.
+
+## 6. Run Maester
+
+*Not yet verified end to end.*
+
+From the working folder that holds `maester-config.json`:
+
+```powershell
+cd C:\MaesterRuns\Fabrikam
+Invoke-Maester
+```
+
+Maester writes its HTML report and a JSON results file to `./test-results`. The Secure Score is in the JSON file
+under `MicrosoftScores.SecureScore`. It does not change the result of any test.
+
+To check that the score was read:
+
+```powershell
+$results = Get-Content ./test-results/TestResults-*.json -Raw | ConvertFrom-Json
+$results.MicrosoftScores.SecureScore | Select-Object Status, CurrentScore, MaxScore, Percentage
+```
+
+`Status` is `Available` when it worked. Otherwise `Reason` says why.
+
+## 7. Write the Word documents
+
+*Needs `Export-MtWordReport`, which is in an open pull request until it is merged.*
+
+```powershell
+Export-MtWordReport -Path ./test-results/TestResults-2026-01-15-093000.json
+```
+
+This writes three documents next to the results file. To write only some, name them:
+
+```powershell
+Export-MtWordReport -Path ./results.json -Audience Executive, Technical
+```
+
+**Your name, picture and colour.** Put them in a branding file kept on your own computer, outside any repository:
+
+```json
+{
+  "PreparedBy": "Contoso Consulting",
+  "CoverImage": "cover.png",
+  "CoverImageWidthInches": 6.5,
+  "AccentColor": "1F3864"
+}
+```
+
+```powershell
+Export-MtWordReport -Path ./results.json -BrandingFile ~/maester-branding.json -PreparedFor 'Fabrikam'
+```
+
+- A relative `CoverImage` is read from the folder of the branding file. PNG and JPEG work.
+- `-PreparedBy`, `-PreparedFor`, `-CoverImage` and `-AccentColor` on the command win over the file.
+- Without `-PreparedFor`, the tenant name from the results is used.
+- With no branding at all, the cover has no picture and no "prepared by" name.
+
+*Verified: built from sample data of a real tenant, the three documents pass an Open XML schema check and render in
+LibreOffice. Not yet verified: opening them in Microsoft Word, and a run that starts from `Invoke-Maester`.*
+
+## 8. What each document is for
+
+| Document | Reader | Holds | Leaves out |
+|---|---|---|---|
+| Executive summary | People who decide what gets funded | The score, the comparison with similar organizations, how the score moved, the score per category, candidate projects by product area, the ten actions worth the most | Remediation steps and links |
+| Technical action list | The IT team | Every scored action by product area: status, points, Microsoft's current-state text, a link to where it is changed | Remediation steps |
+| Implementation plan | Whoever carries out the work | For each open action: Microsoft's remediation steps, its ratings for user impact and implementation cost, a link, and empty fields for an owner, a target date and notes | Completed actions, except as a list |
+
+Things to know when you hand them over:
+
+- The figures, action titles, ratings and remediation texts are Microsoft's. Grouping the actions by product area,
+  the status colours and the project names are this report's own convention.
+- The estimate in the implementation plan counts Microsoft's implementation-cost ratings. It is not a number of hours.
+- The licence line names the product an area belongs to and links to Microsoft's licensing description. It does not
+  say which plan a particular action needs.
+- Links to Microsoft's portals are written without the tenant ID.
+- Secure Score covers the settings Microsoft scores. It is not a complete security assessment.
+
+## 9. The added checks
+
+*Needs the open pull request that brings them in. None of these has been run against a tenant from this fork.*
+
+They are the work of contributors to the Maester project and are still under review there. If the Maester project
+changes them before merging, this fork's copies will differ until they are refreshed.
+
+| Check | What it reports | Needs |
+|---|---|---|
+| MT.1264 | One result per Secure Score improvement action | `SecurityEvents.Read.All` |
+| MT.1260, MT.1261 | High-risk and medium-risk users left unremediated | Microsoft Entra ID P2 |
+| MT.1262 | High-risk service principals left unremediated | Microsoft Entra Workload ID |
+| MT.1284, MT.1285 | High-risk and medium-risk agents left unremediated | Microsoft Entra ID P2 and Agent 365 |
+| MT.1267, MT.1268 | Device compliance and security baseline status | Microsoft Intune |
+| MT.1269, MT.1270 | Device security recommendations and exploitable software | Microsoft Defender XDR with Defender for Endpoint data |
+
+Each check's own guide, in `tests/maester/<service>/Test.<ID>.md`, says exactly what it reads and which licence and
+permission it needs; take the "Needs" column above as a pointer to it. A tenant without the licence gets a skipped
+result with the reason, not a failure.
+
+## 10. The Copilot readiness pack
+
+*Not available yet.*
+
+The Microsoft 365 Copilot readiness assessment is a Maester pack in its own repository:
+<https://github.com/l2g2h/Maester-Copilot-Assessment>. A pack is an add-on that Maester loads; it is installed into
+Maester and its results land in the same results file. Once the pack has a release, that repository's README gives
+the install command. See [Maester Packs](./website/docs/packs/index.md) for how packs work.
+
+## 11. What has been verified
+
+| Item | State |
+|---|---|
+| Secure Score figures match the Defender portal | Verified against one real tenant: the scored actions add up to the score, the category percentages match, and the number of open actions matches |
+| Unit tests | Pass on Linux and Windows in this repository's checks for everything merged |
+| Word documents | Schema-valid; render in LibreOffice. Not opened in Microsoft Word yet |
+| A full run: load the fork, sign in, `Invoke-Maester`, `Export-MtWordReport` | Not done yet |
+| Sign-in with an app registration | Not done yet |
+| The added checks from the Maester project | Not run against a tenant from this fork |
+| The Copilot readiness pack with this fork | Not done yet |
+
+## 12. Keeping the fork in step with Maester
+
+- On GitHub, sync the fork with **Update branch**. Never choose **Discard commits**: that deletes this fork's work.
+- Every change to this fork is its own pull request, and its checks must pass before it is merged. Two checks fail
+  here by design, because they need secrets only the Maester project has (the attribute review and the explainer
+  reminder).
+- The Secure Score work is meant to be offered to the Maester project once the report panel exists. The Word export
+  stays in this fork for now.
+
+## 13. What never goes into this repository
+
+This repository is public. Nothing that identifies a customer, a person or a tenant belongs in it: not in files,
+commit messages, branch names, pull request text or logs. In particular:
+
+- results files and Word documents from a real tenant;
+- tenant IDs, tenant names and domain names;
+- the branding file and cover picture;
+- `maester-config.json` files that hold a customer's accounts or domains.
+
+Keep working folders outside the clone. Examples and test data use made-up names and figures.
+
+## 14. Where the details are
+
+This guide says what to do and in which order. The detail of each piece lives in one place:
+
+| For | Look in |
+|---|---|
+| Every option of the Word export | `Get-Help Export-MtWordReport -Full` |
+| The `MicrosoftScores` setting | [Configuration overview](./website/docs/configuration/overview.md#microsoft-scores) |
+| Exporting results | [Exporting results](./website/docs/export-results.md) |
+| Signing in, in all its forms | [Connect-Maester](./website/docs/connect-maester/readme.md) |
+| Maester itself | [README](./README.md) and <https://maester.dev> |
