@@ -202,6 +202,35 @@
             @($result.ComparativeCategories | Where-Object Basis -EQ 'AllTenants').Count | Should -Be 0
         }
 
+        It 'takes the comparison from the newest snapshot that has one' {
+            # The newest day has no averages yet; the day before has them.
+            $script:Snapshots = [pscustomobject]@{
+                value = @(
+                    (Get-FakeSnapshot -Date '2026-11-04T00:00:00Z' -Current 152 -Max 300),
+                    (Get-FakeSnapshot -Date '2026-11-03T00:00:00Z' -Current 150 -Max 300 -Averages @(
+                            [pscustomobject]@{ basis = 'TotalSeats'; averageScore = 47.5; SeatSizeRangeLowerValue = '101'; SeatSizeRangeUpperValue = '250'; appsScore = 30; appsScoreMax = 90 }
+                        ))
+                )
+            }
+
+            $result = Get-MtSecureScoreSummary
+
+            $result.CreatedAt | Should -Be '2026-11-04T00:00:00Z'
+            $result.CurrentScore | Should -Be 152
+            ($result.Comparative | Where-Object Basis -EQ 'TotalSeats').AveragePercentage | Should -Be 47.5
+            $result.ComparativeAsOf | Should -Be '2026-11-03T00:00:00Z'
+            @($result.ComparativeCategories).Count | Should -Be 1
+        }
+
+        It 'returns no comparison when no snapshot has one' {
+            $script:Snapshots = [pscustomobject]@{ value = @((Get-FakeSnapshot -Date '2026-11-04T00:00:00Z' -Current 152 -Max 300)) }
+
+            $result = Get-MtSecureScoreSummary
+
+            @($result.Comparative).Count | Should -Be 0
+            $result.ComparativeAsOf | Should -BeNullOrEmpty
+        }
+
         It 'survives the depth the results file is written to' {
             # Invoke-Maester writes the results with ConvertTo-Json -Depth 5, with the summary two levels down.
             $results = [pscustomobject]@{ MicrosoftScores = [pscustomobject]@{ SecureScore = Get-MtSecureScoreSummary } }

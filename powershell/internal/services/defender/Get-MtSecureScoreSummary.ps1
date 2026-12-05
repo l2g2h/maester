@@ -147,7 +147,11 @@
     # The per-category averages are a flat list beside Comparative, not nested inside it: the results file is
     # written to a depth that a list inside a list item does not survive.
     $comparativeCategories = [System.Collections.Generic.List[object]]::new()
-    $comparative = @(@($latest.averageComparativeScores) | Where-Object { $_ -and $_.basis } | ForEach-Object {
+    # The newest snapshot can arrive before Microsoft has added its averages. The comparison then comes from
+    # the newest snapshot that has them, and ComparativeAsOf says which day that is.
+    $comparisonSource = $snapshots | Where-Object { @(@($_.averageComparativeScores) | Where-Object { $_ -and $_.basis }).Count -gt 0 } | Select-Object -First 1
+    $comparativeAsOf = if ($comparisonSource) { & $toDate $comparisonSource.createdDateTime } else { $null }
+    $comparative = @(@($(if ($comparisonSource) { $comparisonSource.averageComparativeScores })) | Where-Object { $_ -and $_.basis } | ForEach-Object {
             $entry = $_
             foreach ($key in $categoryNames.Keys) {
                 $average = & $readProperty $entry "${key}Score"
@@ -239,6 +243,7 @@
         Percentage            = & $toPercent $latest.currentScore $latest.maxScore
         Comparative           = $comparative
         ComparativeCategories = $comparativeCategories.ToArray()
+        ComparativeAsOf       = $comparativeAsOf
         Categories            = $categories
         Trend                 = $trend
         Actions               = $actions

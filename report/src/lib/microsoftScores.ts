@@ -43,6 +43,8 @@ export interface SecureScore {
   max: number
   percent: number
   similar: { percent: number; from: number | null; to: number | null } | null
+  /** The day the comparison figures are from, when that is not the day of the score. */
+  comparedAsOf: string
   allTenants: number | null
   categories: ScoreCategory[]
   trend: TrendPoint[]
@@ -137,6 +139,7 @@ function readSecureScore(raw: Raw | null | undefined): SecureScore | null {
   return {
     status, reason: String(raw.Reason ?? ""), asOf: String(raw.CreatedAt ?? "").slice(0, 10), score, max, percent,
     similar: similarPercent === null ? null : { percent: similarPercent, from: num(similarRaw?.SeatSizeFrom), to: num(similarRaw?.SeatSizeTo) },
+    comparedAsOf: String(raw.ComparativeAsOf ?? "").slice(0, 10) === String(raw.CreatedAt ?? "").slice(0, 10) ? "" : String(raw.ComparativeAsOf ?? "").slice(0, 10),
     allTenants: num(allRaw?.AveragePercentage), categories, trend, change30: changeSince(trend, 30), change90: changeSince(trend, 90),
     actions, open, gap: round(open.reduce((sum, a) => sum + a.gap, 0), 2), unscored: list(raw.UnscoredActions).length,
   }

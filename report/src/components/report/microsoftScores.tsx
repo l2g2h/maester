@@ -47,7 +47,7 @@ export function ScoreHeadline({ score }: { score: SecureScore }) {
         {score.allTenants !== null && <><dt>All tenants</dt><dd className="mt-num">{fmt(score.allTenants)}% <Gap own={score.percent} peer={score.allTenants} /></dd></>}
         <dt>Open actions</dt><dd className="mt-num">{score.open.length} of {score.actions.length}, worth {fmt(score.gap, 2)} points</dd>
       </dl>
-      <p className="mt-note">Microsoft's figures for {score.asOf || "this run"}. The marker on the bar is the average for organizations of a similar size.</p>
+      <p className="mt-note">Microsoft's figures for {score.asOf || "this run"}.{score.similar ? " The marker on the bar is the average for organizations of a similar size." : " Microsoft gave no comparison with this score."}{score.comparedAsOf ? ` The comparison is from ${score.comparedAsOf}.` : ""}</p>
     </div>
   )
 }
