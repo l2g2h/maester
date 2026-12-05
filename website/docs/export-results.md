@@ -42,6 +42,44 @@ $results = Invoke-Maester -PassThru
 Convert-MtResultsToFlatObject -InputObject $results -ExcelFilePath "C:\path\to\results.xlsx"
 ```
 
+## Microsoft Secure Score as Word documents
+
+When a run includes the [Microsoft Secure Score](./configuration/overview.md#microsoft-scores), `Export-MtWordReport`
+writes it as Word documents (.docx) from the results file. Word does not need to be installed.
+
+```powershell
+Invoke-Maester
+Export-MtWordReport -Path ./test-results/TestResults-2026-01-15-093000.json
+```
+
+It writes one document per audience, all three unless `-Audience` names some:
+
+| Audience | Document | Holds |
+|----------|----------|-------|
+| `Executive` | Executive summary | The score, the comparison with similar organizations, the score per category, candidate projects by product area and the actions worth the most. No remediation steps and no links. |
+| `Technical` | Technical action list | Every scored action by product area, with its status, points, Microsoft's current-state text and a link to where it is changed. |
+| `Implementation` | Implementation plan | Per open action Microsoft's remediation steps and ratings, a link, and empty fields for an owner, a date and notes. |
+
+The name on the cover, a cover picture and the heading colour come from a branding file, from parameters, or both;
+a parameter wins over the file:
+
+```powershell
+Export-MtWordReport -Path ./results.json -BrandingFile ~/maester-branding.json -PreparedFor 'Fabrikam'
+```
+
+```json
+{
+  "PreparedBy": "Contoso Consulting",
+  "CoverImage": "cover.png",
+  "CoverImageWidthInches": 6.5,
+  "AccentColor": "1F3864"
+}
+```
+
+Links to Microsoft's portals are written without the tenant ID. Grouping the actions by product area, the status
+colours and the project names are the report's convention; the figures, titles, ratings and remediation texts are
+Microsoft's.
+
 ## Flattening results
 
 To export just the test results without the test suite hierarchy, use the `-PassThru` parameter with the `Convert-MtResultsToFlatObject` command. The following example exports flattened test results.
