@@ -41,9 +41,10 @@
     It 'Asks the Defender API for both scores with a token for the Defender resource' {
         Get-MtDefenderEndpointScoreSummary | Out-Null
         $script:Calls.Count | Should -Be 2
-        $script:Calls[0].Uri | Should -Be 'https://api.security.microsoft.com/api/exposureScore'
-        $script:Calls[1].Uri | Should -Be 'https://api.security.microsoft.com/api/configurationScore'
-        $script:Calls | ForEach-Object { $_.ResourceId | Should -Be 'https://api.securitycenter.microsoft.com'; $_.Method | Should -Be 'GET' }
+        [string]$script:Calls[0].Uri | Should -Be 'https://api.security.microsoft.com/api/exposureScore'
+        [string]$script:Calls[1].Uri | Should -Be 'https://api.security.microsoft.com/api/configurationScore'
+        # The real cmdlet takes the resource as a URI, which adds a trailing slash.
+        $script:Calls | ForEach-Object { ([string]$_.ResourceId).TrimEnd('/') | Should -Be 'https://api.securitycenter.microsoft.com'; [string]$_.Method | Should -Be 'GET' }
     }
 
     It 'Names the band <Level> for an exposure score of <Score>' -ForEach @(
