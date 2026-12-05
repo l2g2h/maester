@@ -71,6 +71,8 @@
     $read = { param($InputObject, [string] $Name) if ($null -ne $InputObject -and $InputObject.PSObject.Properties[$Name]) { $InputObject.$Name } }
     $cell = { param([string] $Text, [switch] $Bold, [string] $Color = '', [int] $Size = 19) Get-MtWordParagraph -Runs (Get-MtWordRun -Text $Text -Bold:$Bold -Color $Color -Size $Size) }
     $dot = [string][char]0x25CF
+    # Hyperlinks are added inside a script block below; this reference keeps the parameter visibly in use.
+    $links = $Relationship
 
     # The benchmark a check belongs to. A check of an installed pack is listed under the pack.
     $benchmarkName = @{
@@ -141,7 +143,7 @@
         $summaryRows.Add(@((& $cell (& $display $name) -Bold), [string](& $count $set 'Failed'), [string](& $count $set 'Investigate'), [string](& $count $set 'Passed'), [string](& $count $set 'Skipped')))
     }
     $severityCell = { param($row) if ($row.Severity) { Get-MtWordParagraph -Runs ((Get-MtWordRun -Text $dot -Color $severityColor[$row.Severity] -Size 24) + (Get-MtWordRun -Text " $($row.Severity)" -Size 19)) } else { & $cell 'Not rated' } }
-    $idCell = { param($row) if ($row.HelpUrl -match '^https?://') { Get-MtWordParagraph -Runs (Get-MtWordLink -Url $row.HelpUrl -Text $row.Id -Relationship $Relationship -Size 19) } else { & $cell $row.Id } }
+    $idCell = { param($row) if ($row.HelpUrl -match '^https?://') { Get-MtWordParagraph -Runs (Get-MtWordLink -Url $row.HelpUrl -Text $row.Id -Relationship $links -Size 19) } else { & $cell $row.Id } }
     $resultLabel = @{ Failed = 'Failed'; Investigate = 'Investigate'; Error = 'Error' }
 
     $failed = & $count $rows 'Failed'
